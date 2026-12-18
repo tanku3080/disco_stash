@@ -29,3 +29,16 @@ jobs:
           python3 -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.3
           bash scripts/tools.sh
           PATH="$PWD/.local/bin:$PATH" bash scripts/chart.sh render
+      - name: Start isolated K3s and probe ESS
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !github.event.repository.private && contains(github.event.head_commit.message, '[stack]'))
+        run: |
+          bash scripts/tools.sh lab
+          bash scripts/lab.sh up
+      - name: Show pod status without credentials or application logs
+        if: failure()
+        run: |
+          export KUBECONFIG="$PWD/.local/kubeconfig"
+          if test -s "$KUBECONFIG"; then
+            kubectl get pods -A -o wide
+            kubectl -n disco get events --field-selector type=Warning | tail -25
+          fi

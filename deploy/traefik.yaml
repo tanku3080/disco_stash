@@ -1,0 +1,23 @@
+# K3s default Pod CIDR. Matrix room aliases and state keys use escaped paths.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      web:
+        forwardedHeaders:
+          trustedIPs: ["10.42.0.0/16"]
+        http:
+          encodedCharacters:
+            allowEncodedHash: true
+            allowEncodedSlash: true
+      websecure:
+        forwardedHeaders:
+          trustedIPs: ["10.42.0.0/16"]
+        http:
+          encodedCharacters:
+            allowEncodedHash: true
+            allowEncodedSlash: true
