@@ -4,6 +4,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import { chromium } from "../.local/browser/node_modules/playwright-core/index.mjs";
 
 const tickets = JSON.parse(readFileSync(0, "utf8"));
+if (tickets.length !== 7) throw new Error("Expected 6 members and a second device");
 const cert = new X509Certificate(readFileSync(".local/lab.crt"));
 const pin = createHash("sha256").update(cert.publicKey.export({type: "spki", format: "der"})).digest("base64");
 const browser = await chromium.launch({
@@ -55,6 +56,9 @@ try {
         rooms.push(room);
         await room.connect("wss://mrtc.disco.test", grant, {autoSubscribe: true});
       }
+      stage = "verify simultaneous connections";
+      const identities = new Set(rooms.map(r => r.localParticipant.identity));
+      if (identities.size !== rooms.length) return {stage};
       const sender = rooms[0].localParticipant;
       const receivers = rooms.slice(1);
       stage = "publish synthetic audio";
@@ -101,14 +105,23 @@ try {
         if (before.every(s => s.audio >= 10 && s.video >= 3)) break;
       }
       if (!before.every(s => s.audio >= 10 && s.video >= 3)) return {stage, before};
+      stage = "continue on second device after disconnecting the first";
+      await rooms[1].disconnect();
+      const remaining = receivers.slice(1);
+      await sleep(1500);
+      const continued = await samples(remaining.at(-1));
+      if (continued.audio <= before.at(-1).audio || continued.video <= before.at(-1).video) {
+        return {stage, before, continued};
+      }
       stage = "continue audio after screen stops";
+      const last = await Promise.all(remaining.map(samples));
       await sender.unpublishTrack(screen);
       clearInterval(tick);
       await sleep(1800);
-      const after = await Promise.all(receivers.map(samples));
-      if (!after.every((s, j) => s.audio > before[j].audio)) return {stage, before, after};
+      const after = await Promise.all(remaining.map(samples));
+      if (!after.every((s, j) => s.audio > last[j].audio)) return {stage, before, after};
       await audio.close();
-      return {passed: true, participants: rooms.length, before, after};
+      return {passed: true, members: 6, connections: rooms.length, before, continued, after};
     } catch (e) {
       // SDK exception messages and browser console lines can contain access tokens.
       return {stage, error: e.name, code: e.code, reason: e.reason, ice: window.rtcStates};

@@ -101,15 +101,30 @@ def chat_flow(owner, user, other, room):
     denied(user, "/upload", b"test", base="/_matrix/media/v3", statuses=(400, 403))
 
 
-def rtc_flow(owner, user, room, join):
+def check_identity(user, other, expected_rooms):
+    first = user.call("GET", "/account/whoami")
+    second = other.call("GET", "/account/whoami")
+    assert first["user_id"] == second["user_id"] == user.mxid
+    assert first.get("device_id") and second.get("device_id")
+    assert first["device_id"] != second["device_id"], "expected separate Matrix devices"
+    assert user.token != other.token, "expected separate login sessions"
+    for client in (user, other):
+        assert set(client.call("GET", "/joined_rooms")["joined_rooms"]) == expected_rooms
+    print("Identity: same account, distinct devices and sessions, shared room membership passed.", flush=True)
+
+
+def rtc_flow(owner, user, other, room, join):
     v1 = "/_matrix/client/v1"
     path = "/rtc/livekit/get_token"
     transports = user.call("GET", "/rtc/transports", base=v1)["transports"]
     url = next(t["url"] for t in transports if t["type"] == "m.livekit")
     assert url == "wss://mrtc.disco.test"
     body = {"url": url, "room_id": room, "slot_id": "m.call#room", "member_id": "testdevice"}
+    second_body = body | {"member_id": "seconddevice"}
     denied(user, path, body, base=v1)
+    denied(other, path, second_body, base=v1)
     join("voice")
+    assert room in other.call("GET", "/joined_rooms")["joined_rooms"]
     grant = user.call("POST", path, body, base=v1)
     assert len(grant["jwt"].split(".")) == 3
     if os.environ.get("DISCO_MEDIA_TEST") == "1":
@@ -126,11 +141,15 @@ def rtc_flow(owner, user, room, join):
                 peer.call("POST", path, body | {"member_id": f"lab{i}"}, base=v1)["jwt"]
                 for i, peer in enumerate([owner, *viewers])
             ]
+            # Keep the six-user scenario and add a second connection for the same member.
+            tickets.append(other.call("POST", path, second_body, base=v1)["jwt"])
             subprocess.run(["node", "tests/media.mjs"], input=json.dumps(tickets), text=True,
                            timeout=110, check=True)
     user.call("POST", "/rooms/" + quote(room, safe="") + "/leave", {})
     denied(user, path, body, base=v1)
-    print("MatrixRTC: transport, LiveKit grant and rejection before join and after leave passed.")
+    denied(other, path, second_body, base=v1)
+    assert room not in other.call("GET", "/joined_rooms")["joined_rooms"]
+    print("MatrixRTC: both devices denied before member joins and after member leaves.", flush=True)
 
 
 def main():
@@ -143,10 +162,10 @@ def main():
     time.sleep(2)
     signup("expired", short, False)
     print("MAS: single-use registration, replay and expiration passed.", flush=True)
-    with session(OPERATOR) as owner, session("tester") as user, session("tester") as other:
+    with session(OPERATOR) as owner, session("tester") as user, ExitStack() as second_session:
+        other = second_session.enter_context(session("tester"))
         ids = rooms(owner)
-        assert user.mxid == other.mxid
-        assert user.call("GET", "/joined_rooms")["joined_rooms"] == []
+        check_identity(user, other, set())
         denied(user, "/createRoom", room_spec("chat"))
 
         def join(kind):
@@ -167,9 +186,17 @@ def main():
         history = user.call("GET", chat + "/messages?dir=b&limit=100")
         assert not any(e["content"].get("body") == "before membership" for e in history["chunk"])
         print("Matrix: scoped invites, private history, room creation and notice restrictions passed.", flush=True)
+        check_identity(user, other, {ids[kind] for kind in ("space", "notice", "chat")})
+        denied(other, "/rooms/" + quote(ids["notice"], safe="") + "/send/m.room.message/notice2",
+               text("blocked"), method="PUT")
         chat_flow(owner, user, other, ids["chat"])
         print("Matrix: two sessions, transaction replay, reply, edit, redaction and media restrictions passed.", flush=True)
-        rtc_flow(owner, user, ids["voice"], join)
+        rtc_flow(owner, user, other, ids["voice"], join)
+        second_session.close()
+        assert user.call("GET", "/account/whoami")["user_id"] == user.mxid
+        assert ids["chat"] in user.call("GET", "/joined_rooms")["joined_rooms"]
+        user.call("PUT", chat + "/send/m.room.message/remaining", text("still signed in"))
+        print("Identity: logging out the second device preserves the first session.", flush=True)
 
 
 if __name__ == "__main__":
