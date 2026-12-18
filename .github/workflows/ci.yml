@@ -34,6 +34,9 @@ jobs:
         run: |
           bash scripts/tools.sh lab
           bash scripts/lab.sh up
+          python3 scripts/community.py bootstrap
+          python3 scripts/community.py bootstrap
+          python3 tests/live.py
       - name: Show pod status without credentials or application logs
         if: failure()
         run: |
