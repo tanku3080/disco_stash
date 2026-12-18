@@ -1,0 +1,114 @@
+# Synapse 設定テンプレート（entrypoint が環境変数で展開し /data/synapse/homeserver.yaml へ出力）
+# プレースホルダ <PLACEHOLDER> は render-config.py が置換する。実シークレットをここに書かないこと。
+#
+# ⚠️ server_name は Matrix ID（@user:server_name）に永久に刻まれる。
+#    自分のドメインにすること。Altare の *.go.altare.global を使うと移行時に ID ごと捨てることになる。
+
+server_name: "__SERVER_NAME__"
+public_baseurl: "https://__MATRIX_DOMAIN__/"
+pid_file: /data/synapse/homeserver.pid
+signing_key_path: "/data/synapse/__SERVER_NAME__.signing.key"
+log_config: "/data/synapse/log.config"
+media_store_path: "/data/synapse/media_store"
+uploads_path: "/data/synapse/uploads"
+
+# Altare が TLS を終端し Caddy 経由で届くため、Synapse 自身は平文 HTTP・localhost のみ。
+listeners:
+  - port: 8008
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ["127.0.0.1"]
+    resources:
+      - names: [client]
+        compress: false
+      # federation リソースは開けない（外部との連合を遮断）
+
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: "__SYNAPSE_DB_PASSWORD__"
+    database: synapse
+    host: 127.0.0.1
+    port: 5432
+    cp_min: 2
+    cp_max: 10
+
+# --- MAS（matrix-authentication-service）連携 ---
+# 認証・登録は MAS が担う。Synapse 側の登録・パスワードログインは無効になる。
+matrix_authentication_service:
+  enabled: true
+  endpoint: "http://127.0.0.1:8081/"
+  secret_path: "/data/synapse/mas_secret"
+
+# --- federation 遮断（招待制・閉じたグループ前提） ---
+federation_domain_whitelist: []
+allow_public_rooms_over_federation: false
+allow_public_rooms_without_auth: false
+suppress_key_server_warning: true
+
+# --- 登録（MAS 経由の招待トークンのみ） ---
+enable_registration: false
+enable_registration_without_verification: false
+allow_guest_access: false
+registration_shared_secret: "__REGISTRATION_SHARED_SECRET__"
+macaroon_secret_key: "__MACAROON_SECRET_KEY__"
+form_secret: "__FORM_SECRET__"
+
+# --- メモリ上限管理（4GB に全同居する前提） ---
+caches:
+  global_factor: 0.5
+event_cache_size: "10K"
+
+# --- メディア ---
+max_upload_size: __MAX_UPLOAD_SIZE__
+max_image_pixels: "32M"
+dynamic_thumbnails: false
+media_retention:
+  remote_media_lifetime: 30d
+  # local_media_lifetime は設定しない（自前メディアは保持する）
+__MEDIA_STORAGE_PROVIDERS__
+
+# --- レート制限（最大6人の私的コミュニティ向け。既定より少し緩いメッセージ枠） ---
+rc_message:
+  per_second: 1
+  burst_count: 15
+rc_registration:
+  per_second: 0.05
+  burst_count: 3
+rc_login:
+  address:
+    per_second: 0.1
+    burst_count: 10
+  account:
+    per_second: 0.1
+    burst_count: 10
+  failed_attempts:
+    per_second: 0.1
+    burst_count: 5
+rc_joins:
+  local:
+    per_second: 0.5
+    burst_count: 10
+  remote:
+    per_second: 0.1
+    burst_count: 5
+rc_invites:
+  per_room:
+    per_second: 0.3
+    burst_count: 10
+  per_user:
+    per_second: 0.1
+    burst_count: 5
+  per_issuer:
+    per_second: 0.1
+    burst_count: 10
+
+# --- URL プレビューは無効（SSRF 面と帯域を減らす。必要になったら有効化を検討） ---
+url_preview_enabled: false
+
+# --- その他 ---
+report_stats: false
+enable_metrics: false
+default_room_version: "11"

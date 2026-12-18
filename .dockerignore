@@ -1,0 +1,7 @@
+# Altare イメージ（deploy/altare/Dockerfile、コンテキスト=リポジトリルート）用
+.git
+.local
+.venv
+node_modules
+*.md
+!call/README.md

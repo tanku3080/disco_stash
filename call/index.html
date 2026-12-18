@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Disco Stash 通話</title>
+  <link rel="stylesheet" href="./style.css" />
+  <!--
+    設定の注入ポイント:
+    1. config.js で window.__DISCO_CALL_CONFIG__ を定義する（通常はこちら）
+    2. サーバー側テンプレートでこの script より前に同変数を定義してもよい
+       （その場合は config.js の読み込みを外すこと）
+  -->
+  <script src="./config.js"></script>
+</head>
+<body>
+  <main id="app" class="app">
+    <header class="header">
+      <h1 class="title">Disco Stash 通話</h1>
+      <p id="room-label" class="room-label"></p>
+      <p id="status" class="status" role="status" aria-live="polite">読み込み中…</p>
+    </header>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section id="screens" class="screens" aria-label="画面共有" hidden></section>
+
+    <section class="participants-section" aria-label="参加者">
+      <h2 class="section-title">参加者</h2>
+      <p id="empty-note" class="empty-note">まだ誰も参加していません</p>
+      <ul id="participants" class="participants"></ul>
+    </section>
+
+    <nav class="controls" aria-label="通話操作">
+      <button id="login-btn" class="btn primary" type="button" hidden>ログイン</button>
+      <button id="join-btn" class="btn primary" type="button">通話に参加</button>
+      <button id="rejoin-btn" class="btn primary" type="button" hidden>再参加</button>
+      <button id="mute-btn" class="btn" type="button" aria-pressed="false" hidden>ミュート</button>
+      <button id="screen-btn" class="btn" type="button" aria-pressed="false" hidden>画面共有</button>
+      <button id="leave-btn" class="btn danger" type="button" hidden>退出</button>
+      <button id="logout-btn" class="btn subtle" type="button" hidden>ログアウト</button>
+    </nav>
+
+    <div id="audio-sink" aria-hidden="true"></div>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

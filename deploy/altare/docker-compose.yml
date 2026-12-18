@@ -1,0 +1,41 @@
+# ローカル検証用（Altare 本番では単一イメージを Docker App としてデプロイする）
+#
+# 使い方（リポジトリルートで実行。ビルドコンテキストはルート）:
+#   cp deploy/altare/.env.example deploy/altare/.env
+#                          # ドメイン等を埋める。ローカルだけなら
+#                          # DISCO_ALLOW_PLACEHOLDER_DOMAINS=true にする
+#   docker compose -f deploy/altare/docker-compose.yml up --build
+#   curl http://127.0.0.1:8080/healthz
+#   curl -H 'Host: matrix.example.com' http://127.0.0.1:8080/_matrix/client/versions
+#
+# 注意: MAS の issuer / Element の base_url は https 前提のため、
+# プレースホルダドメインのローカル起動ではログイン完走までは確認できない
+# （起動・静的配信・.well-known・API応答のスモークテスト用）。
+# ログインまで通す場合は実ドメイン + HTTPS 終端（Altare または手元リバースプロキシ）が必要。
+services:
+  disco:
+    build:
+      context: ../..
+      dockerfile: deploy/altare/Dockerfile
+    image: disco-stash-altare:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: "8080"
+    volumes:
+      - disco-data:/data
+    # Altare Always Free 相当の上限で検証する
+    mem_limit: 4g
+    cpus: 1.25
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 3
+
+volumes:
+  disco-data:

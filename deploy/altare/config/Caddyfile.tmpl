@@ -1,0 +1,123 @@
+# Caddy 設定テンプレート（render-config.py が <PLACEHOLDER> を置換して /run/disco/Caddyfile へ出力）
+#
+# Altare が HTTPS を終端し、$SERVER_PORT へ HTTP で転送する。
+# 独自ドメイン（matrix / auth、任意で apex）を同一アプリの同一ポートへ向け、
+# Caddy が Host ヘッダで振り分ける。Caddy 自身は TLS を扱わない。
+#
+# ドラフトとの違い: ドラフトは http://{$MATRIX_DOMAIN}（=80番）で受けていたが、
+# Altare が転送するのは SERVER_PORT のみなので、全ブロックにポートを明示する。
+
+{
+	auto_https off
+	admin off
+}
+
+# --- MAS（認証）: auth.<domain> ---
+http://__AUTH_DOMAIN__:__SERVER_PORT__ {
+	request_body {
+		max_size 10MB
+	}
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8081
+	}
+}
+
+# --- Synapse + Element Web + 通話: matrix.<domain> ---
+http://__MATRIX_DOMAIN__:__SERVER_PORT__ {
+	# アップロード上限（Synapse 側 max_upload_size と揃える。少し余裕を持たせる）
+	request_body {
+		max_size __CADDY_MAX_BODY__
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# .well-known 委任（Element X 等の自動発見用）
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://__MATRIX_DOMAIN__"},"org.matrix.msc2965.authentication":{"issuer":"https://__AUTH_DOMAIN__/","account":"https://__AUTH_DOMAIN__/account/"}}` 200
+	}
+	handle /.well-known/matrix/server {
+		header Content-Type application/json
+		respond `{"m.server":"__MATRIX_DOMAIN__:443"}` 200
+	}
+
+	# Matrix クライアント API / 同期
+	handle /_matrix/* {
+		reverse_proxy 127.0.0.1:8008
+	}
+	handle /_synapse/client/* {
+		reverse_proxy 127.0.0.1:8008
+	}
+	# Synapse Admin API は外部に開けない（管理はコンテナ内 / MAS 経由で行う）
+	handle /_synapse/admin/* {
+		respond "not found" 404
+	}
+
+	# SkyWay 通話ページ（静的）+ トークンバックエンド + Webhook
+	#   /call/                 通話ページ（ウィジェット / スタンドアロン共通）
+	#   /call/config.js        render-config.py が生成する通話ページ設定
+	#   /call/token            POST: OpenID 検証 → SkyWay トークン発行
+	#   /call/webhook/skyway   POST: SkyWay Webhook（プレゼンス反映）
+	handle /call/config.js {
+		root * /run/disco
+		rewrite * /call-config.js
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle /call/token {
+		rewrite * /token
+		reverse_proxy 127.0.0.1:__CALL_PORT__
+	}
+	handle /call/webhook/* {
+		uri strip_prefix /call
+		reverse_proxy 127.0.0.1:__CALL_PORT__
+	}
+	handle /call/* {
+		uri strip_prefix /call
+		root * /srv/call-page
+		try_files {path} /index.html
+		file_server
+	}
+	handle /call {
+		redir /call/ permanent
+	}
+
+	# Element Web 設定（render-config.py が環境変数から生成）
+	handle /config.json {
+		root * /run/disco
+		rewrite * /element-config.json
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# それ以外は Element Web 静的配信
+	handle {
+		root * /srv/element-web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+__APEX_BLOCK__
+
+# Altare のヘルスチェック／未知 Host の受け口
+:__SERVER_PORT__ {
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		respond "disco-stash altare stack" 200
+	}
+}
