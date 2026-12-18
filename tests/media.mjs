@@ -10,7 +10,6 @@ const browser = await chromium.launch({
   channel: "chrome",
   headless: true,
   args: [
-    "--host-resolver-rules=MAP mrtc.disco.test 127.0.0.1",
     "--ignore-certificate-errors-spki-list=" + pin,
     "--autoplay-policy=no-user-gesture-required",
     "--disable-background-timer-throttling",
@@ -18,10 +17,31 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
-  // A secure origin and an empty document. No Element sessions or real devices.
-  await page.route("https://chat.disco.test/lab", route =>
-    route.fulfill({contentType: "text/html", body: "<!doctype html><title>RTC test</title>"}));
-  await page.goto("https://chat.disco.test/lab");
+  // Load the actual loopback origin so Chrome sees the same network for page and SFU.
+  // Never print WebSocket paths, query strings or exception messages containing JWTs.
+  page.on("requestfailed", request => {
+    const code = request.failure()?.errorText?.match(/net::ERR_[A-Z0-9_]+/u)?.[0];
+    if (code) console.log("Network error", code);
+  });
+  page.on("websocket", socket => {
+    socket.once("framereceived", () => console.log("LiveKit signalling received"));
+    socket.once("socketerror", () => console.log("WebSocket failed"));
+  });
+  const response = await page.goto("https://mrtc.disco.test/");
+  if (!response.ok()) throw new Error("SFU health endpoint returned " + response.status());
+  console.log("LiveKit HTTPS ready");
+  await page.evaluate(() => {
+    const original = window.RTCPeerConnection;
+    window.rtcStates = [];
+    window.RTCPeerConnection = class extends original {
+      constructor(...args) {
+        super(...args);
+        const changes = [];
+        window.rtcStates.push(changes);
+        this.addEventListener("iceconnectionstatechange", () => changes.push(this.iceConnectionState));
+      }
+    };
+  });
   await page.addScriptTag({path: ".local/browser/livekit.js"});
   const result = await page.evaluate(async grants => {
     const sdk = window.LivekitClient ?? window.LiveKitClient;
@@ -91,7 +111,7 @@ try {
       return {passed: true, participants: rooms.length, before, after};
     } catch (e) {
       // SDK exception messages and browser console lines can contain access tokens.
-      return {stage, error: e.name, code: e.code, reason: e.reason};
+      return {stage, error: e.name, code: e.code, reason: e.reason, ice: window.rtcStates};
     } finally {
       await Promise.allSettled(rooms.map(room => room.disconnect()));
     }
