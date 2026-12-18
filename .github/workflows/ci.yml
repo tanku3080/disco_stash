@@ -1,0 +1,31 @@
+name: Matrix lab
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: matrix-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Unit tests and shell syntax
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 -m unittest discover -s tests -v
+      - name: Verify pinned ESS release and render manifests
+        run: |
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.3
+          bash scripts/tools.sh
+          PATH="$PWD/.local/bin:$PATH" bash scripts/chart.sh render

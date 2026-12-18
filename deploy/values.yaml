@@ -1,0 +1,73 @@
+# Local K3s lab only. No public DNS, external SMTP, or admin UI.
+serverName: disco.test
+ingress:
+  className: traefik
+  tlsSecret: disco-tls
+elementAdmin:
+  enabled: false
+elementWeb:
+  ingress:
+    host: chat.disco.test
+  additional:
+    community.json: |
+        {
+          "disable_custom_urls": true,
+          "disable_guests": true,
+          "room_directory": {"servers": []}
+        }
+matrixAuthenticationService:
+  ingress:
+    host: account.disco.test
+  additional:
+    signup.yaml:
+      config: |
+        account:
+          password_registration_enabled: true
+          registration_token_required: true
+          password_registration_email_required: false
+matrixRTC:
+  enabled: true
+  ingress:
+    host: mrtc.disco.test
+  sfu:
+    # Only the machine running the lab can use these ICE candidates.
+    useStunToDiscoverPublicIP: false
+    manualIP: 127.0.0.1
+synapse:
+  ingress:
+    host: matrix.disco.test
+    additionalPaths:
+      - path: /_matrix/federation
+        availability: blocked
+      - path: /_matrix/key
+        availability: blocked
+      - path: /_synapse/admin
+        availability: blocked
+  media:
+    maxUploadSize: 10M
+  extraVolumes:
+    - name: community
+      configMap:
+        name: disco-policy-placeholder
+  extraVolumeMounts:
+    - name: community
+      mountPath: /opt/disco
+      readOnly: true
+  extraEnv:
+    - name: PYTHONPATH
+      value: /opt/disco
+  additional:
+    community.yaml:
+      config: |
+        federation_domain_whitelist: []
+        trusted_key_servers: []
+        allow_public_rooms_over_federation: false
+        allow_public_rooms_without_auth: false
+        allow_guest_access: false
+        enable_room_list_search: false
+        room_list_publication_rules: []
+        url_preview_enabled: false
+        modules:
+          - module: disco_policy.CommunityPolicy
+            config:
+              operator: steward

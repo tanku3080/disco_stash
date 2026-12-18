@@ -1,0 +1,23 @@
+# Runtime material belongs outside Git, even for a private repository.
+.local/
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.crt
+*.kubeconfig
+kubeconfig*
+*secret*.yaml
+*secret*.yml
+values.local.*
+*.log
+*.sql.gz
+*.dump
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
