@@ -1,0 +1,56 @@
+# MAS 設定の上書きテンプレート。
+# 初回起動時に `mas-cli config generate` が生成した /data/mas/config.yaml
+# （鍵・シークレット含む）へ、render-config.py がこの内容を深くマージする。
+# 生成済みの鍵は保持されるため、再起動のたびにマージしても壊れない。
+# プレースホルダ <PLACEHOLDER> は環境変数で置換される。実シークレットをここに書かないこと。
+
+http:
+  public_base: "https://__AUTH_DOMAIN__/"
+  issuer: "https://__AUTH_DOMAIN__/"
+  listeners:
+    - name: web
+      resources:
+        - name: discovery
+        - name: human
+        - name: oauth
+        - name: compat
+        - name: graphql
+        - name: assets
+      binds:
+        - address: "127.0.0.1:8081"
+
+database:
+  uri: "postgresql://mas:__MAS_DB_PASSWORD__@127.0.0.1:5432/mas"
+  max_connections: 10
+  min_connections: 1
+
+matrix:
+  kind: synapse
+  # Synapse の server_name と一致させる（Matrix ID のドメイン部分）
+  homeserver: "__SERVER_NAME__"
+  secret: "__MAS_SHARED_SECRET__"
+  endpoint: "http://127.0.0.1:8008/"
+
+passwords:
+  enabled: true
+  schemes:
+    - version: 1
+      algorithm: argon2id
+  minimum_complexity: 3
+
+# --- 登録は招待制（公開登録を開けない） ---
+# password_registration_enabled: true + トークン必須で、
+# 管理者が発行した登録トークンを持つ人だけが登録できる。
+# トークン発行: mas-cli manage issue-user-registration-token --usage-limit 1 --expires-in 86400
+account:
+  password_registration_enabled: true
+  password_registration_token_required: true
+  # メール必須にすると SMTP 設定が前提になるため既定は false。
+  # SMTP を有効化したら true に変えることを推奨（render-config.py が SMTP 有効時に上書きする）。
+  password_registration_email_required: false
+  password_recovery_enabled: __PASSWORD_RECOVERY_ENABLED__
+  account_deactivation_allowed: true
+
+# 下のプレースホルダは SMTP 有効時のみ render-config.py が email: ブロックに置換する。
+# 無効時は空になり、パスワードリセットは管理者が mas-cli manage set-password で対応する。
+__EMAIL_BLOCK__

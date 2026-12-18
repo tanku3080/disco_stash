@@ -1,0 +1,127 @@
+# 単一コンテナ内のプロセス管理（render-config.py が /run/disco/supervisord.conf へ出力）
+# 起動順序は priority で制御し、依存待ちは wait-for.sh で行う
+# （priority は起動開始順だけで、ready 待ちにはならないため）。
+# ログは全て stdout/stderr へ集約する（Altare / docker logs で読む）。
+
+[supervisord]
+nodaemon=true
+logfile=/dev/stdout
+logfile_maxbytes=0
+pidfile=/run/disco/supervisord.pid
+childlogdir=/tmp
+
+[unix_http_server]
+file=/run/disco/supervisor.sock
+
+[rpcinterface:supervisor]
+supervisor.rpcinterface_factory = supervisor.rpcinterface:make_main_rpcinterface
+
+[supervisorctl]
+serverurl=unix:///run/disco/supervisor.sock
+
+[program:postgres]
+command=/usr/lib/postgresql/17/bin/postgres -D /data/postgres
+user=postgres
+priority=10
+autostart=true
+autorestart=true
+startsecs=5
+stopwaitsecs=30
+stopsignal=INT
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:mas]
+; MAS は web server と background worker を同一プロセスで起動する
+command=/usr/local/bin/wait-for.sh 127.0.0.1 5432 -- /usr/local/bin/mas-cli --config /data/mas/config.yaml server
+user=mas
+directory=/usr/local
+priority=20
+autostart=true
+autorestart=true
+startsecs=5
+startretries=10
+stopwaitsecs=20
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:synapse]
+command=/usr/local/bin/wait-for.sh 127.0.0.1 5432 -- python -m synapse.app.homeserver --config-path /data/synapse/homeserver.yaml
+user=synapse
+priority=30
+autostart=true
+autorestart=true
+startsecs=10
+startretries=10
+stopwaitsecs=30
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:call-backend]
+; SkyWay トークン発行 + Webhook + プレゼンスAPI（services/call-backend）
+; 通話ページ静的配信は Caddy が /call/ 配下で担う
+command=/usr/local/bin/node /srv/call-backend/src/index.js
+user=call
+directory=/srv/call-backend
+environment=HOST="127.0.0.1",PORT="%(ENV_CALL_PORT)s",MATRIX_HOMESERVER_URL="http://127.0.0.1:8008",MAS_USERINFO_URL="https://%(ENV_AUTH_DOMAIN)s/oauth2/userinfo",MATRIX_BOT_ACCESS_TOKEN="%(ENV_CALL_BOT_ACCESS_TOKEN)s",SKYWAY_APP_ID="%(ENV_SKYWAY_APP_ID)s",SKYWAY_SECRET_KEY="%(ENV_SKYWAY_SECRET_KEY)s",SKYWAY_WEBHOOK_SIGNING_SECRET="%(ENV_SKYWAY_WEBHOOK_SIGNING_SECRET)s",BACKEND_SHARED_SECRET="%(ENV_BACKEND_SHARED_SECRET)s",PRESENCE_STATE_FILE="/data/call/presence.json",ALLOWED_ORIGINS="https://%(ENV_MATRIX_DOMAIN)s"
+priority=40
+autostart=true
+autorestart=true
+startsecs=3
+stopwaitsecs=10
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:presence-bot]
+; 通話中メッセージ投稿・編集 + BAN監視（services/presence-bot）
+; CALL_BOT_ACCESS_TOKEN / CALL_BOT_USER_ID 未設定時は起動直後に終了し続けるため、
+; bot アカウント作成までは Altare 側でこのプログラムを止めておくか、
+; 先に bot を用意してからデプロイすること（README 参照）
+command=/usr/local/bin/node /srv/presence-bot/src/index.js
+user=call
+directory=/srv/presence-bot
+environment=MATRIX_HOMESERVER_URL="http://127.0.0.1:8008",MATRIX_ACCESS_TOKEN="%(ENV_CALL_BOT_ACCESS_TOKEN)s",MATRIX_USER_ID="%(ENV_CALL_BOT_USER_ID)s",BACKEND_URL="http://127.0.0.1:%(ENV_CALL_PORT)s",BACKEND_SHARED_SECRET="%(ENV_BACKEND_SHARED_SECRET)s",CALL_PAGE_BASE_URL="https://%(ENV_MATRIX_DOMAIN)s/call",STATE_FILE="/data/call/bot-state.json"
+priority=45
+autostart=true
+autorestart=true
+startsecs=3
+stopwaitsecs=10
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:caddy]
+command=/usr/local/bin/caddy run --config /run/disco/Caddyfile --adapter caddyfile
+user=caddy
+priority=50
+autostart=true
+autorestart=true
+startsecs=3
+stopwaitsecs=10
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:backup]
+; 日次バックアップのスケジューラ（backup.sh --schedule が時刻を見て実行する）
+; root 実行時は全設定ファイルを読めるよう root のまま。非root時は同一ユーザー。
+command=/usr/local/bin/backup.sh --schedule
+priority=60
+autostart=true
+autorestart=true
+startsecs=3
+stopwaitsecs=60
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0

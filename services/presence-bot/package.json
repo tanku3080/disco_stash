@@ -1,0 +1,1 @@
+{"description":"Disco Stash Matrix presence bot (call-in-progress message + ban removal)","engines":{"node":">=20"},"name":"@disco-stash/presence-bot","private":true,"scripts":{"start":"node src/index.js","test":"node --test"},"type":"module","version":"0.1.0"}

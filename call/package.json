@@ -1,0 +1,9 @@
+{
+  "description": "Disco Stash SkyWay 通話ページ（静的サイト。ビルド不要）",
+  "name": "disco-stash-call",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "type": "module"
+}

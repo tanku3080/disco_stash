@@ -1,0 +1,267 @@
+:root {
+  color-scheme: light dark;
+  --bg: #14151a;
+  --surface: #1e2028;
+  --surface-2: #282b36;
+  --text: #eceef4;
+  --muted: #a3a8b8;
+  --accent: #5865f2;
+  --accent-text: #ffffff;
+  --danger: #da373c;
+  --speaking: #23a55a;
+  --badge-bg: #3a3e4f;
+  --error-bg: #4a1f22;
+  --error-text: #ffb4b8;
+  --radius: 12px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f2f3f7;
+    --surface: #ffffff;
+    --surface-2: #e8eaf1;
+    --text: #1c1e26;
+    --muted: #5c6274;
+    --badge-bg: #dfe2ec;
+    --error-bg: #fde8e9;
+    --error-text: #8f1d22;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP",
+    sans-serif;
+  line-height: 1.5;
+}
+
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Element Web の top コンテナに埋め込まれる場合はコンパクトに */
+body.widget-mode .app {
+  max-width: none;
+  padding: 10px 12px;
+  gap: 10px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title {
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+body.widget-mode .title {
+  font-size: 1rem;
+}
+
+.room-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.status {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.9rem;
+}
+
+.screens {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.screen {
+  margin: 0;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.screen video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #000;
+}
+
+.screen figcaption {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.section-title {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+.empty-note {
+  color: var(--muted);
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.participants {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.participant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 2px solid transparent;
+  transition: border-color 120ms ease;
+}
+
+.participant.speaking {
+  border-color: var(--speaking);
+}
+
+.avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.participant-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: none;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--text);
+}
+
+.badge.facilitator {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.badge.muted {
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: var(--bg);
+}
+
+.btn {
+  appearance: none;
+  border: none;
+  border-radius: var(--radius);
+  padding: 12px 20px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--surface-2);
+  color: var(--text);
+  min-height: 48px;
+}
+
+.btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.btn.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn.subtle {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.btn.is-off {
+  outline: 2px solid var(--danger);
+  outline-offset: -2px;
+}
+
+#audio-sink {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .controls .btn {
+    flex: 1 1 auto;
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Disco Stash SkyWay token backend + presence webhook receiver",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "@disco-stash/call-backend",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
