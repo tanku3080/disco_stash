@@ -1,0 +1,103 @@
+// Run only with disposable MatrixRTC grants, passed through stdin by live.py.
+import { readFileSync } from "node:fs";
+import { createHash, X509Certificate } from "node:crypto";
+import { chromium } from "../.local/browser/node_modules/playwright-core/index.mjs";
+
+const tickets = JSON.parse(readFileSync(0, "utf8"));
+const cert = new X509Certificate(readFileSync(".local/lab.crt"));
+const pin = createHash("sha256").update(cert.publicKey.export({type: "spki", format: "der"})).digest("base64");
+const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: [
+    "--host-resolver-rules=MAP mrtc.disco.test 127.0.0.1",
+    "--ignore-certificate-errors-spki-list=" + pin,
+    "--autoplay-policy=no-user-gesture-required",
+    "--disable-background-timer-throttling",
+  ],
+});
+try {
+  const page = await browser.newPage();
+  // A secure origin and an empty document. No Element sessions or real devices.
+  await page.route("https://chat.disco.test/lab", route =>
+    route.fulfill({contentType: "text/html", body: "<!doctype html><title>RTC test</title>"}));
+  await page.goto("https://chat.disco.test/lab");
+  await page.addScriptTag({path: ".local/browser/livekit.js"});
+  const result = await page.evaluate(async grants => {
+    const sdk = window.LivekitClient ?? window.LiveKitClient;
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const rooms = [];
+    let stage = "load LiveKit";
+    try {
+      for (const grant of grants) {
+        stage = "connect participant " + (rooms.length + 1);
+        const room = new sdk.Room({adaptiveStream: false, dynacast: false});
+        rooms.push(room);
+        await room.connect("wss://mrtc.disco.test", grant, {autoSubscribe: true});
+      }
+      const sender = rooms[0].localParticipant;
+      const receivers = rooms.slice(1);
+      stage = "publish synthetic audio";
+      const audio = new AudioContext();
+      const source = audio.createOscillator();
+      const sink = audio.createMediaStreamDestination();
+      source.connect(sink);
+      source.start();
+      await audio.resume();
+      await sender.publishTrack(sink.stream.getAudioTracks()[0], {source: sdk.Track.Source.Microphone});
+      stage = "publish synthetic screen";
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 180;
+      document.body.append(canvas);
+      const ctx = canvas.getContext("2d");
+      let i = 0;
+      const tick = setInterval(() => {
+        ctx.fillStyle = "hsl(" + (i++ * 17 % 360) + " 70% 50%)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }, 100);
+      const screen = canvas.captureStream(10).getVideoTracks()[0];
+      await sender.publishTrack(screen, {source: sdk.Track.Source.ScreenShare, simulcast: false});
+      const samples = async room => {
+        const stats = {audio: 0, video: 0};
+        for (const remote of room.remoteParticipants.values()) {
+          for (const pub of remote.trackPublications.values()) {
+            if (!pub.track) continue;
+            const report = await pub.track.getRTCStatsReport();
+            for (const row of report?.values() ?? []) {
+              if (row.type !== "inbound-rtp") continue;
+              if (pub.source === sdk.Track.Source.Microphone) stats.audio += row.packetsReceived ?? 0;
+              if (pub.source === sdk.Track.Source.ScreenShare) stats.video += row.framesDecoded ?? 0;
+            }
+          }
+        }
+        return stats;
+      };
+      stage = "receive audio and decode screen";
+      let before;
+      for (let n = 0; n < 40; ++n) {
+        await sleep(500);
+        before = await Promise.all(receivers.map(samples));
+        if (before.every(s => s.audio >= 10 && s.video >= 3)) break;
+      }
+      if (!before.every(s => s.audio >= 10 && s.video >= 3)) return {stage, before};
+      stage = "continue audio after screen stops";
+      await sender.unpublishTrack(screen);
+      clearInterval(tick);
+      await sleep(1800);
+      const after = await Promise.all(receivers.map(samples));
+      if (!after.every((s, j) => s.audio > before[j].audio)) return {stage, before, after};
+      await audio.close();
+      return {passed: true, participants: rooms.length, before, after};
+    } catch (e) {
+      // SDK exception messages and browser console lines can contain access tokens.
+      return {stage, error: e.name, code: e.code, reason: e.reason};
+    } finally {
+      await Promise.allSettled(rooms.map(room => room.disconnect()));
+    }
+  }, tickets);
+  console.log("LiveKit receive statistics", JSON.stringify(result));
+  if (!result.passed) process.exitCode = 1;
+} finally {
+  await browser.close();
+}

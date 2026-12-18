@@ -1,10 +1,13 @@
 """Disposable lab only. Exercise actual MAS forms, Synapse and the ingress over TLS."""
 
+from contextlib import ExitStack
 from html.parser import HTMLParser
+import json
 import os
 from pathlib import Path
 import secrets
 import ssl
+import subprocess
 import sys
 import time
 from urllib.parse import quote, urlencode, urlsplit
@@ -12,7 +15,7 @@ from urllib.request import build_opener, HTTPCookieProcessor, HTTPSHandler, Prox
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from community import OPERATOR, invite, room_spec, rooms
-from matrix import BASE, DATA, LabConnection, MatrixError, issue, registration_code, session
+from matrix import BASE, DATA, LabConnection, MatrixError, issue, register, registration_code, session
 
 
 class Loopback(HTTPSHandler):
@@ -98,7 +101,7 @@ def chat_flow(owner, user, other, room):
     denied(user, "/upload", b"test", base="/_matrix/media/v3", statuses=(400, 403))
 
 
-def rtc_flow(user, room, join):
+def rtc_flow(owner, user, room, join):
     v1 = "/_matrix/client/v1"
     path = "/rtc/livekit/get_token"
     transports = user.call("GET", "/rtc/transports", base=v1)["transports"]
@@ -109,6 +112,22 @@ def rtc_flow(user, room, join):
     join("voice")
     grant = user.call("POST", path, body, base=v1)
     assert len(grant["jwt"].split(".")) == 3
+    if os.environ.get("DISCO_MEDIA_TEST") == "1":
+        with ExitStack() as stack:
+            viewers = [user]
+            for i in range(4):
+                name = f"viewer{i}"
+                register(name)
+                peer = stack.enter_context(session(name))
+                invite(owner, room, peer.mxid)
+                peer.call("POST", "/join/" + quote(room, safe=""), {})
+                viewers.append(peer)
+            tickets = [
+                peer.call("POST", path, body | {"member_id": f"lab{i}"}, base=v1)["jwt"]
+                for i, peer in enumerate([owner, *viewers])
+            ]
+            subprocess.run(["node", "tests/media.mjs"], input=json.dumps(tickets), text=True,
+                           timeout=110, check=True)
     user.call("POST", "/rooms/" + quote(room, safe="") + "/leave", {})
     denied(user, path, body, base=v1)
     print("MatrixRTC: transport, LiveKit grant and rejection before join and after leave passed.")
@@ -150,7 +169,7 @@ def main():
         print("Matrix: scoped invites, private history, room creation and notice restrictions passed.", flush=True)
         chat_flow(owner, user, other, ids["chat"])
         print("Matrix: two sessions, transaction replay, reply, edit, redaction and media restrictions passed.", flush=True)
-        rtc_flow(user, ids["voice"], join)
+        rtc_flow(owner, user, ids["voice"], join)
 
 
 if __name__ == "__main__":
