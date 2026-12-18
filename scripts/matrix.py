@@ -26,7 +26,9 @@ class MatrixError(Exception):
 
 def mas(*args):
     """Never echo output. mas-cli writes issued credentials to its log stream."""
-    cmd = ["kubectl", "--kubeconfig", str(DATA / "kubeconfig"), "--context", "k3d-disco-lab",
+    bundled = DATA / "bin" / "kubectl"
+    kubectl = str(bundled) if bundled.is_file() else "kubectl"
+    cmd = [kubectl, "--kubeconfig", str(DATA / "kubeconfig"), "--context", "k3d-disco-lab",
            "-n", "disco", "exec", "deploy/disco-matrix-authentication-service",
            "-c", "matrix-authentication-service", "--", "mas-cli", "manage", *args]
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

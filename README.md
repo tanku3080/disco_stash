@@ -18,25 +18,21 @@ flowchart TD
 
 ## 初回起動
 
-対象は x86_64 Linux または Ubuntu on WSL2。Docker Engine（Linux コンテナ）、kubectl、Python 3.11 以上、bash、curl、OpenSSL 3、tar、sha256sum を用意する。Docker Desktop を使う場合は対象ディストリビューションの WSL Integration を有効にする。Windows のマウント先を避け、WSL のホーム以下で実行する。
+対象は x86_64 Linux または Ubuntu on WSL2。Docker Engine（Linux コンテナ）、Python 3.11 以上、bash、curl、OpenSSL 3、tar、sha256sum、sha512sum を用意する。Docker Desktop を使う場合は対象ディストリビューションの WSL Integration を有効にする。Windows のマウント先を避け、WSL のホーム以下で実行する。
 
 ```bash
 git clone https://github.com/tanku3080/disco_stash.git
 cd disco_stash
-docker info >/dev/null
-kubectl version --client
-bash scripts/tools.sh lab
-bash scripts/lab.sh up
-python3 scripts/community.py bootstrap
+bash scripts/start.sh
 ```
 
-Helm と k3d は SHA-256 確認後に `.local/bin` に配置する。起動先は専用クラスタ `disco-lab`。Kubernetes 設定は `.local/kubeconfig` に分離する。ローカルで TCP 443、16443、30001 と UDP 30002 を使用する。ルーターの設定変更は不要。
+起動せずに Docker と前提コマンドだけを調べるには `bash scripts/start.sh --check` を使う。ローカルの Unix ソケットを使う Docker が対象。Helm・k3d・kubectl は配布元のハッシュと照合してから `.local/bin` に配置する。起動先は専用クラスタ `disco-lab`。Kubernetes 設定は `.local/kubeconfig` に分離する。ローカルで TCP 443、16443、30001 と UDP 30002 を使用する。ルーターの設定変更は不要。
 
 `bootstrap` は管理作業専用のパスワードなしのアカウント `steward` と部屋を作成する。Synapse 全体の管理者権限は付けない。再実行すると既存の部屋を確認して不足するリンクを補う。予期しない権限や重複を検出すると停止する。
 
 ## 利用者を招待する
 
-1. 検証PCのブラウザから下記ホスト名をループバックに解決できるようにする。Windows の場合は管理者権限で `C:\Windows\System32\drivers\etc\hosts` に下の1行を追加する。スクリプトとCIはこの作業なしで動作する。
+1. 検証PCのブラウザから下記ホスト名をループバックに解決できるようにする。Windows の場合は管理者権限で `C:\Windows\System32\drivers\etc\hosts` に下の1行を追加する。CLI だけの検証では不要。CI では使い捨てのランナーに通話用ホスト名を一時登録する。
 
    ```text
    127.0.0.1 disco.test chat.disco.test matrix.disco.test account.disco.test mrtc.disco.test

@@ -32,9 +32,9 @@ jobs:
       - name: Start isolated K3s and probe ESS
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !github.event.repository.private && contains(github.event.head_commit.message, '[stack]'))
         run: |
-          bash scripts/tools.sh lab
-          bash scripts/lab.sh up
-          python3 scripts/community.py bootstrap
+          bash scripts/start.sh --check
+          bash scripts/start.sh
+          # Run twice to catch duplicate rooms and broken recovery.
           python3 scripts/community.py bootstrap
           mkdir -p .local/browser
           npm install --prefix .local/browser --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.66.1
