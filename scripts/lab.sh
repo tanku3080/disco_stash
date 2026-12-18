@@ -33,12 +33,8 @@ case "${1:-}" in
     check_context
     kubectl apply -f deploy/traefik.yaml
     kubectl create namespace disco --dry-run=client -o yaml | kubectl apply -f -
-    if [[ ! -s .local/lab.key ]] || ! openssl x509 -checkend 86400 -noout -in .local/lab.crt >/dev/null 2>&1; then
-      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-        -days 30 -subj /CN=disco.test -addext 'subjectAltName=DNS:disco.test,DNS:*.disco.test' \
-        -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
-        -keyout .local/lab.key -out .local/lab.crt
-    fi
+    bash scripts/tls.sh
+    kubectl -n kube-system wait --for=create svc/traefik --timeout=120s
     kubectl -n disco create secret tls disco-tls --cert=.local/lab.crt --key=.local/lab.key \
       --dry-run=client -o yaml | kubectl apply --server-side -f -
     bash scripts/chart.sh install
@@ -48,7 +44,7 @@ case "${1:-}" in
   probe)
     check_context
     request() {
-      curl --noproxy '*' --resolve "$1:443:127.0.0.1" --cacert .local/lab.crt \
+      curl --noproxy '*' --resolve "$1:443:127.0.0.1" --cacert .local/ca.crt \
         --connect-timeout 4 --max-time 12 -sS "https://$1$2" "${@:3}"
     }
     request disco.test /.well-known/matrix/client --retry 8 --retry-all-errors --retry-delay 3 -f |

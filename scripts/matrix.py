@@ -67,7 +67,7 @@ class Client:
     def __init__(self, name, token):
         self.mxid = f"@{name}:{SERVER}"
         self.token = token
-        self.tls = ssl.create_default_context(cafile=str(DATA / "lab.crt"))
+        self.tls = ssl.create_default_context(cafile=str(DATA / "ca.crt"))
 
     def call(self, method, path, body=None, *, base=BASE):
         headers = {"Authorization": "Bearer " + self.token}

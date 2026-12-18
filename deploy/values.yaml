@@ -29,6 +29,22 @@ matrixRTC:
   enabled: true
   ingress:
     host: mrtc.disco.test
+  # The authorisation service also contacts LiveKit through the public WSS hostname.
+  # The installation script substitutes the in-cluster Traefik IP and CA digest.
+  hostAliases:
+    - ip: "192.0.2.1"
+      hostnames: [mrtc.disco.test]
+  extraVolumes:
+    - name: lab-ca
+      configMap:
+        name: disco-ca-placeholder
+  extraVolumeMounts:
+    - name: lab-ca
+      mountPath: /opt/disco-ca
+      readOnly: true
+  extraEnv:
+    - name: SSL_CERT_FILE
+      value: /opt/disco-ca/ca.crt
   sfu:
     # Only the machine running the lab can use these ICE candidates.
     useStunToDiscoverPublicIP: false

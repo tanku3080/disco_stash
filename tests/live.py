@@ -34,7 +34,7 @@ class Form(HTMLParser):
 
 
 def signup(name, code, allowed):
-    tls = ssl.create_default_context(cafile=str(DATA / "lab.crt"))
+    tls = ssl.create_default_context(cafile=str(DATA / "ca.crt"))
     browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(), Loopback(context=tls))
 
     def page(url, form=None):
@@ -94,8 +94,24 @@ def chat_flow(owner, user, other, room):
     user.call("PUT", base + "/redact/" + quote(first, safe="") + "/r1", {})
     redacted = other.call("GET", base + "/event/" + quote(first, safe=""))
     assert "body" not in redacted["content"] and "redacted_because" in redacted["unsigned"]
-    denied(user, send + "unscanned", {"msgtype": "m.image", "body": "test", "url": "mxc://disco.test/no"})
+    denied(user, send + "unscanned", {"msgtype": "m.image", "body": "test", "url": "mxc://disco.test/no"}, method="PUT")
     denied(user, "/upload", b"test", base="/_matrix/media/v3", statuses=(400, 403))
+
+
+def rtc_flow(user, room, join):
+    v1 = "/_matrix/client/v1"
+    path = "/rtc/livekit/get_token"
+    transports = user.call("GET", "/rtc/transports", base=v1)["transports"]
+    url = next(t["url"] for t in transports if t["type"] == "m.livekit")
+    assert url == "wss://mrtc.disco.test"
+    body = {"url": url, "room_id": room, "slot_id": "m.call#room", "member_id": "testdevice"}
+    denied(user, path, body, base=v1)
+    join("voice")
+    grant = user.call("POST", path, body, base=v1)
+    assert len(grant["jwt"].split(".")) == 3
+    user.call("POST", "/rooms/" + quote(room, safe="") + "/leave", {})
+    denied(user, path, body, base=v1)
+    print("MatrixRTC: transport, LiveKit grant and rejection before join and after leave passed.")
 
 
 def main():
@@ -133,7 +149,8 @@ def main():
         assert not any(e["content"].get("body") == "before membership" for e in history["chunk"])
         print("Matrix: scoped invites, private history, room creation and notice restrictions passed.", flush=True)
         chat_flow(owner, user, other, ids["chat"])
-        print("Matrix: two sessions, transaction replay, reply, edit, redaction and media restrictions passed.")
+        print("Matrix: two sessions, transaction replay, reply, edit, redaction and media restrictions passed.", flush=True)
+        rtc_flow(user, ids["voice"], join)
 
 
 if __name__ == "__main__":

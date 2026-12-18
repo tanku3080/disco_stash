@@ -21,6 +21,11 @@ case "${1:-render}" in
   install)
     [[ -n "${KUBECONFIG:-}" && "$(kubectl config current-context)" == "k3d-disco-lab" ]] ||
         { echo 'Expected the dedicated disco-lab kubeconfig.' >&2; exit 1; }
+    gateway=$(kubectl -n kube-system get svc traefik -o jsonpath='{.spec.clusterIP}')
+    [[ "$gateway" =~ ^[0-9]+([.][0-9]+){3}$ ]] || exit 1
+    ca="disco-ca-$(sha256sum .local/ca.crt | cut -c1-16)"
+    sed -i -e "s/192[.]0[.]2[.]1/$gateway/" -e "s/disco-ca-placeholder/$ca/" .local/values.yaml
+    kubectl -n disco create configmap "$ca" --from-file=.local/ca.crt --dry-run=client -o yaml | kubectl apply -f -
     kubectl -n disco create configmap "$policy" --from-file=deploy/disco_policy.py \
         --dry-run=client -o yaml | kubectl apply -f -
     helm upgrade --install disco "$archive" -n disco -f .local/values.yaml --wait --timeout 10m
