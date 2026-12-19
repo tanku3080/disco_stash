@@ -98,8 +98,8 @@ curl -H 'Host: auth.example.com'   http://127.0.0.1:8080/.well-known/openid-conf
 ### 1. イメージをビルドしてレジストリへ push
 
 ```bash
-cd deploy/altare
-docker build -t ghcr.io/<自分のアカウント>/disco-stash-altare:<日付やバージョン> .
+# ビルドコンテキストはリポジトリルート（call/ と services/ を含むため）
+docker build -f deploy/altare/Dockerfile -t ghcr.io/<自分のアカウント>/disco-stash-altare:<日付やバージョン> .
 docker push ghcr.io/<自分のアカウント>/disco-stash-altare:<タグ>
 ```
 
