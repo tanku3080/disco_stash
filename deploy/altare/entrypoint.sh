@@ -171,12 +171,15 @@ psql_admin() {
 ensure_role_db() {
   # $1=ロール名 $2=パスワード $3=DB名 $4=synapse用にC collation必須か(yes/no)
   local role="$1" password="$2" db="$3" c_collation="$4"
+  # psql -c では :'pw' の変数展開が効かないため、標準入力から流す
   if [ "$(psql_admin -c "SELECT 1 FROM pg_roles WHERE rolname='${role}'")" != "1" ]; then
-    psql_admin -v pw="$password" -c "CREATE USER ${role} WITH PASSWORD :'pw'" >/dev/null
+    printf "CREATE USER %s WITH PASSWORD :'pw';\n" "$role" \
+      | psql_admin -v pw="$password" >/dev/null
     log "PostgreSQL ロール ${role} を作成しました"
   else
     # 環境変数でパスワードを変えた場合に追随する
-    psql_admin -v pw="$password" -c "ALTER USER ${role} WITH PASSWORD :'pw'" >/dev/null
+    printf "ALTER USER %s WITH PASSWORD :'pw';\n" "$role" \
+      | psql_admin -v pw="$password" >/dev/null
   fi
   if [ "$(psql_admin -c "SELECT 1 FROM pg_database WHERE datname='${db}'")" != "1" ]; then
     if [ "$c_collation" = "yes" ]; then
