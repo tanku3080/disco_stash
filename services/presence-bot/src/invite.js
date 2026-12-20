@@ -60,3 +60,34 @@ export async function requestInviteToken({ dir, token, timeoutMs = 60000, pollMs
     await unlink(resPath).catch(() => {});
   }
 }
+
+export function inviteGuideMessage(token, serverName) {
+  return [
+    '招待トークン（1回限り・7日有効）:',
+    token,
+    '',
+    '【初めての導入方法】',
+    'Discordの代わりに「Element X」というアプリを使います。',
+    '',
+    '■ iPhoneの人',
+    '1. App Storeで「Element X」をインストール',
+    '   https://apps.apple.com/us/app/element-x-secure-chat-call/id1631335820',
+    '2. アプリを開いて「アカウントを作成」',
+    `3. ホームサーバーを matrix.org から ${serverName} に変更`,
+    '4. ユーザー名とパスワードを決めて、上の招待トークンを入力',
+    '',
+    '■ Androidの人',
+    '1. Google Playで「Element X」をインストール',
+    '   https://play.google.com/store/apps/details?id=io.element.android.x',
+    '2. アプリを開いて「アカウントを作成」',
+    `3. ホームサーバーを matrix.org から ${serverName} に変更`,
+    '4. ユーザー名とパスワードを決めて、上の招待トークンを入力',
+    '',
+    '■ PCの人',
+    `ブラウザで https://${serverName}/ を開いて「アカウントを作成」。`,
+    'ホームサーバーは自動で入ります。招待トークンを入力してください。',
+    '',
+    '登録できたら、ユーザー名を管理者に教えてください。部屋に招待します。',
+    '通話は部屋の「通話中」メッセージのリンクから参加できます。',
+  ].join('\n');
+}
