@@ -101,6 +101,7 @@
 		reverse_proxy 127.0.0.1:__CALL_PORT__
 	}
 	handle /call/* {
+		header Cache-Control "no-cache"
 		uri strip_prefix /call
 		root * /srv/call-page
 		try_files {path} /index.html
