@@ -62,7 +62,15 @@ mkdir -p "$DATA_DIR"
 if [ -f "$DATA_DIR/.server_name" ]; then
   previous="$(cat "$DATA_DIR/.server_name")"
   if [ "$previous" != "$SERVER_NAME" ]; then
-    die "SERVER_NAME が既存データ（${previous}）と異なります（指定: ${SERVER_NAME}）。server_name は変更できません。元の値に戻すか、/data を空にして作り直してください"
+    # 実ユーザー投入前の作り直し専用: 新しい SERVER_NAME と完全一致する確認値がある場合のみ
+    # /data を全消去して初期化する。確認値は使用後ただちに環境変数から外すこと。
+    if [ "${DISCO_RESET_DATA_CONFIRM:-}" = "$SERVER_NAME" ]; then
+      log "警告: DISCO_RESET_DATA_CONFIRM により /data を全消去して ${SERVER_NAME} で作り直します"
+      find "$DATA_DIR" -mindepth 1 -delete
+      printf '%s\n' "$SERVER_NAME" > "$DATA_DIR/.server_name"
+    else
+      die "SERVER_NAME が既存データ（${previous}）と異なります（指定: ${SERVER_NAME}）。server_name は変更できません。元の値に戻すか、/data を空にして作り直してください"
+    fi
   fi
 else
   printf '%s\n' "$SERVER_NAME" > "$DATA_DIR/.server_name"
