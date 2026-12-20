@@ -43,6 +43,9 @@ export function loadConfig(env = process.env) {
     // Per-room link: {CALL_PAGE_BASE_URL}/?room_id={url-encoded room ID}
     callPageBaseUrl: trimSlash(env.CALL_PAGE_BASE_URL || ''),
 
+    inviteAdminMxid: env.INVITE_ADMIN_MXID
+      || (env.ADMIN_USERNAME && env.SERVER_NAME ? `@${env.ADMIN_USERNAME}:${env.SERVER_NAME}` : ''),
+    inviteDir: env.INVITE_DIR || '/data/call/invite',
     pollIntervalMs: intEnv(env, 'POLL_INTERVAL_MS', 5000),
     syncTimeoutMs: intEnv(env, 'SYNC_TIMEOUT_MS', 30000),
     stateFile: env.STATE_FILE || './data/bot-state.json',
