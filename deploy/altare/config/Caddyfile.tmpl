@@ -2,10 +2,13 @@
 #
 # Altare が HTTPS を終端し、$SERVER_PORT へ HTTP で転送する。
 # 独自ドメイン（matrix / auth、任意で apex）を同一アプリの同一ポートへ向け、
-# Caddy が Host ヘッダで振り分ける。Caddy 自身は TLS を扱わない。
+# Caddy が振り分ける。Caddy 自身は TLS を扱わない。
 #
-# ドラフトとの違い: ドラフトは http://{$MATRIX_DOMAIN}（=80番）で受けていたが、
-# Altare が転送するのは SERVER_PORT のみなので、全ブロックにポートを明示する。
+# 注意: Altare のエッジが Host ヘッダを書き換える場合があるため、
+# サイトアドレスによる Host 振り分けには依存しない。単一の :$SERVER_PORT
+# サーバーで、Host / X-Forwarded-Host の一致を優先し、どちらも一致しない
+# 場合はパスで振り分ける（Matrix API・well-known は Synapse 側、
+# OIDC 系パスは MAS 側、それ以外は Element Web）。
 
 {
 	auto_https off
@@ -13,7 +16,7 @@
 }
 
 # --- MAS（認証）: auth.<domain> ---
-http://__AUTH_DOMAIN__:__SERVER_PORT__ {
+(mas) {
 	request_body {
 		max_size 10MB
 	}
@@ -26,7 +29,7 @@ http://__AUTH_DOMAIN__:__SERVER_PORT__ {
 }
 
 # --- Synapse + Element Web + 通話: matrix.<domain> ---
-http://__MATRIX_DOMAIN__:__SERVER_PORT__ {
+(matrix) {
 	# アップロード上限（Synapse 側 max_upload_size と揃える。少し余裕を持たせる）
 	request_body {
 		max_size __CADDY_MAX_BODY__
@@ -112,12 +115,25 @@ http://__MATRIX_DOMAIN__:__SERVER_PORT__ {
 
 __APEX_BLOCK__
 
-# Altare のヘルスチェック／未知 Host の受け口
+# 単一サーバーで Host / X-Forwarded-Host / パスの順に振り分ける
 :__SERVER_PORT__ {
-	handle /healthz {
-		respond "ok" 200
+	@auth expression `{http.request.host} == "__AUTH_DOMAIN__" || {http.request.header.X-Forwarded-Host} == "__AUTH_DOMAIN__"`
+	handle @auth {
+		import mas
 	}
+
+	@matrix expression `{http.request.host} == "__MATRIX_DOMAIN__" || {http.request.header.X-Forwarded-Host} == "__MATRIX_DOMAIN__"`
+	handle @matrix {
+		import matrix
+	}
+
+	# Host が書き換えられていても API 系はパスで届くようにする
+	@mas_paths path /.well-known/openid-configuration /oauth2/* /account/* /login /register /consent /device /up/* /assets/*
+	handle @mas_paths {
+		import mas
+	}
+
 	handle {
-		respond "disco-stash altare stack" 200
+		import matrix
 	}
 }
