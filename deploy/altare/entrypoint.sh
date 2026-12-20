@@ -252,4 +252,8 @@ fi
 # 6. supervisord 起動
 # ---------------------------------------------------------------------------
 log "supervisord を起動します（matrix=${MATRIX_DOMAIN} auth=${AUTH_DOMAIN} port=${SERVER_PORT}）"
+# 初期管理者/招待トークンのブートストラップ（環境変数が設定された初回のみ実働）
+if [ -n "${ADMIN_USERNAME:-}" ] || [ -n "${REGISTRATION_TOKEN:-}" ]; then
+  DATA_DIR="$DATA_DIR" /usr/local/bin/bootstrap-admin.sh &
+fi
 exec supervisord -c /run/disco/supervisord.conf
