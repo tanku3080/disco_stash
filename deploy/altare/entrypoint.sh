@@ -26,6 +26,7 @@ export SKYWAY_SECRET_KEY="${SKYWAY_SECRET_KEY:-}"
 export SKYWAY_WEBHOOK_SIGNING_SECRET="${SKYWAY_WEBHOOK_SIGNING_SECRET:-}"
 export CALL_BOT_ACCESS_TOKEN="${CALL_BOT_ACCESS_TOKEN:-}"
 export CALL_BOT_USER_ID="${CALL_BOT_USER_ID:-}"
+export BOT_USERNAME="${BOT_USERNAME:-}"
 
 log() { echo "[entrypoint] $*"; }
 die() { echo "[entrypoint] エラー: $*" >&2; exit 1; }
@@ -253,7 +254,7 @@ fi
 # ---------------------------------------------------------------------------
 log "supervisord を起動します（matrix=${MATRIX_DOMAIN} auth=${AUTH_DOMAIN} port=${SERVER_PORT}）"
 # 初期管理者/招待トークンのブートストラップ（環境変数が設定された初回のみ実働）
-if [ -n "${ADMIN_USERNAME:-}" ] || [ -n "${REGISTRATION_TOKEN:-}" ]; then
+if [ -n "${ADMIN_USERNAME:-}" ] || [ -n "${REGISTRATION_TOKEN:-}" ] || [ -n "${BOT_USERNAME:-}" ]; then
   DATA_DIR="$DATA_DIR" /usr/local/bin/bootstrap-admin.sh &
 fi
 exec supervisord -c /run/disco/supervisord.conf
