@@ -82,7 +82,7 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
     async sync(since, timeoutMs) {
       const filter = {
         room: {
-          timeline: { types: ['m.room.member'], limit: 50 },
+          timeline: { types: ['m.room.member', 'm.room.message'], limit: 50 },
           state: { types: [] },
           ephemeral: { types: [] },
           account_data: { types: [] },
@@ -98,6 +98,24 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
       return request('GET', `/_matrix/client/v3/sync?${params}`, {
         timeoutMs: timeoutMs + 15000,
       });
+    },
+
+    async getPowerLevels(roomId) {
+      try {
+        return await request('GET',
+          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`
+          + '/state/m.room.power_levels');
+      } catch (err) {
+        if (err.status === 404) return null;
+        throw err;
+      }
+    },
+
+    async createDm(mxid) {
+      const res = await request('POST', '/_matrix/client/v3/createRoom', {
+        body: { invite: [mxid], is_direct: true, preset: 'trusted_private_chat' },
+      });
+      return res.room_id;
     },
 
     async sendMessage(roomId, content) {

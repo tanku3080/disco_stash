@@ -27,6 +27,7 @@ export SKYWAY_WEBHOOK_SIGNING_SECRET="${SKYWAY_WEBHOOK_SIGNING_SECRET:-}"
 export CALL_BOT_ACCESS_TOKEN="${CALL_BOT_ACCESS_TOKEN:-}"
 export CALL_BOT_USER_ID="${CALL_BOT_USER_ID:-}"
 export BOT_USERNAME="${BOT_USERNAME:-}"
+export ADMIN_USERNAME="${ADMIN_USERNAME:-tanku3080}"
 
 log() { echo "[entrypoint] $*"; }
 die() { echo "[entrypoint] エラー: $*" >&2; exit 1; }

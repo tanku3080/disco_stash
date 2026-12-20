@@ -212,3 +212,19 @@ test('state store persists pendingRemovals shape', async () => {
   state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'ban' });
   assert.equal(state.state.pendingRemovals.length, 1, 'deduped per room+user');
 });
+
+import { extractInviteCommands, powerLevelOf } from '../src/invite.js';
+test('invite command extraction and power levels', () => {
+  const sync = { rooms: { join: { '!r:s': { timeline: { events: [
+    { type: 'm.room.message', sender: '@mod:s', event_id: '$1', content: { body: '!invite' } },
+    { type: 'm.room.message', sender: '@bot:s', event_id: '$2', content: { body: '!invite' } },
+    { type: 'm.room.message', sender: '@mod:s', event_id: '$3', content: { body: 'hello' } },
+  ] } } } } };
+  assert.deepEqual(extractInviteCommands(sync, '@bot:s'),
+    [{ roomId: '!r:s', eventId: '$1', sender: '@mod:s' }]);
+  const pl = { users: { '@admin:s': 100, '@mod:s': 50 }, users_default: 0 };
+  assert.equal(powerLevelOf(pl, '@admin:s'), 100);
+  assert.equal(powerLevelOf(pl, '@mod:s'), 50);
+  assert.equal(powerLevelOf(pl, '@other:s'), 0);
+  assert.equal(powerLevelOf(null, '@mod:s'), 0);
+});

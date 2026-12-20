@@ -2,6 +2,10 @@ import {
   callPageLink, diffPresence, editContent, extractRemovals,
 } from './presence-message.js';
 import { silentLogger } from './logger.js';
+import {
+  extractInviteCommands, generateInviteToken, requestInviteToken,
+  powerLevelOf, INVITE_MIN_POWER_LEVEL,
+} from './invite.js';
 
 /**
  * Presence reconciliation: poll backend presence (design choice: polling
@@ -155,7 +159,35 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
     try {
       const res = await matrix.sync(since, since ? cfg.syncTimeoutMs : 0);
       await acceptInvites(res);
-      if (since) await banWatcher.handleSyncResponse(res);
+      if (since) {
+        await banWatcher.handleSyncResponse(res);
+        for (const cmd of extractInviteCommands(res, matrix.userId)) {
+          try {
+            const pl = powerLevelOf(await matrix.getPowerLevels(cmd.roomId), cmd.sender);
+            if (pl < INVITE_MIN_POWER_LEVEL) {
+              logger.info('invite command denied (power level)', {
+                roomId: cmd.roomId, sender: cmd.sender, pl,
+              });
+              continue;
+            }
+            const token = await requestInviteToken({
+              dir: cfg.inviteDir, token: generateInviteToken(),
+            });
+            const dm = await matrix.createDm(cmd.sender);
+            await matrix.sendMessage(dm, {
+              msgtype: 'm.text',
+              body: `招待トークン（1回限り・7日有効）: ${token}`,
+            });
+            logger.info('invite token issued', { roomId: cmd.roomId });
+          } catch (err) {
+            logger.error('invite token issue failed', { error: err.message });
+            await matrix.sendMessage(cmd.roomId, {
+              msgtype: 'm.text',
+              body: '招待トークンの発行に失敗しました。ログを確認してください。',
+            }).catch(() => {});
+          }
+        }
+      }
       since = res.next_batch;
       state.setSyncToken(since);
       backoffMs = 1000;

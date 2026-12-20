@@ -88,7 +88,7 @@ stderr_logfile_maxbytes=0
 command=/usr/local/bin/node /srv/presence-bot/src/index.js
 user=call
 directory=/srv/presence-bot
-environment=MATRIX_HOMESERVER_URL="http://127.0.0.1:8008",MATRIX_ACCESS_TOKEN="%(ENV_CALL_BOT_ACCESS_TOKEN)s",MATRIX_USER_ID="%(ENV_CALL_BOT_USER_ID)s",BOT_USERNAME="%(ENV_BOT_USERNAME)s",SERVER_NAME="%(ENV_SERVER_NAME)s",BOT_TOKEN_FILE="/data/call/bot-token",BACKEND_URL="http://127.0.0.1:%(ENV_CALL_PORT)s",BACKEND_SHARED_SECRET="%(ENV_BACKEND_SHARED_SECRET)s",CALL_PAGE_BASE_URL="https://%(ENV_MATRIX_DOMAIN)s/call",STATE_FILE="/data/call/bot-state.json"
+environment=MATRIX_HOMESERVER_URL="http://127.0.0.1:8008",MATRIX_ACCESS_TOKEN="%(ENV_CALL_BOT_ACCESS_TOKEN)s",MATRIX_USER_ID="%(ENV_CALL_BOT_USER_ID)s",BOT_USERNAME="%(ENV_BOT_USERNAME)s",SERVER_NAME="%(ENV_SERVER_NAME)s",BOT_TOKEN_FILE="/data/call/bot-token",BACKEND_URL="http://127.0.0.1:%(ENV_CALL_PORT)s",BACKEND_SHARED_SECRET="%(ENV_BACKEND_SHARED_SECRET)s",CALL_PAGE_BASE_URL="https://%(ENV_MATRIX_DOMAIN)s/call",STATE_FILE="/data/call/bot-state.json",INVITE_DIR="/data/call/invite"
 priority=45
 autostart=true
 autorestart=true
@@ -121,6 +121,18 @@ autostart=true
 autorestart=true
 startsecs=3
 stopwaitsecs=60
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:invite-issuer]
+; 招待トークン発行係（root）。botからのファイル依頼でmas-cliを実行する
+command=/usr/local/bin/invite-issuer.sh
+autostart=true
+autorestart=true
+startsecs=1
+stopwaitsecs=5
 stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 stderr_logfile=/dev/stderr
