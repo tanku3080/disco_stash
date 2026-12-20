@@ -51,6 +51,19 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
       return userId;
     },
 
+    /** Current membership of a user in a room, or null if none/unknown. */
+    async getMembership(roomId, mxid) {
+      try {
+        const res = await request('GET',
+          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`
+          + `/state/m.room.member/${encodeURIComponent(mxid)}`);
+        return typeof res?.membership === 'string' ? res.membership : null;
+      } catch (err) {
+        if (err.status === 404) return null;
+        throw err;
+      }
+    },
+
     async joinedRooms() {
       const res = await request('GET', '/_matrix/client/v3/joined_rooms');
       return res.joined_rooms || [];

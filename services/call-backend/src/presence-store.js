@@ -84,7 +84,14 @@ export class PresenceStore {
     void this.save();
   }
 
-  /** Resolve display info for a webhook member (metadata JSON wins). */
+  /**
+   * Resolve identity for a webhook member. The server-side issuance record
+   * (knownMembers) is authoritative for mxid/displayName: client-supplied
+   * metadata is untrusted (a participant could claim someone else's MXID)
+   * and is kept separately as displayMetadata only. Without an issuance
+   * record the member is unidentified (mxid null) rather than trusting
+   * metadata.
+   */
   resolveMember(roomId, memberName, metadata) {
     const known = this.state.rooms[roomId]?.knownMembers?.[memberName];
     let meta = null;
@@ -92,8 +99,11 @@ export class PresenceStore {
       try { meta = JSON.parse(metadata); } catch { /* free-form metadata */ }
     }
     return {
-      mxid: meta?.mxid || known?.mxid || null,
-      displayName: meta?.displayName || known?.displayName || null,
+      mxid: known?.mxid || null,
+      displayName: known?.displayName || null,
+      displayMetadata: meta
+        ? { mxid: meta.mxid ?? null, displayName: meta.displayName ?? null }
+        : null,
     };
   }
 
@@ -105,6 +115,7 @@ export class PresenceStore {
       memberId,
       mxid: info.mxid,
       displayName: info.displayName,
+      displayMetadata: info.displayMetadata,
       joinedAt: at || new Date().toISOString(),
     };
     r.updatedAt = new Date().toISOString();
@@ -144,6 +155,7 @@ export class PresenceStore {
         memberId: m.id ?? prev?.memberId ?? null,
         mxid: info.mxid,
         displayName: info.displayName,
+        displayMetadata: info.displayMetadata,
         joinedAt: prev?.joinedAt || new Date().toISOString(),
       };
     }

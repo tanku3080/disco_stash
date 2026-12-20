@@ -23,8 +23,11 @@ export function decodeJwtPayload(token) {
 /**
  * Build a SkyWay Auth Token (version 3) scoped to exactly one room and one
  * member, with SFU publish/subscribe. Least privilege vs. the official
- * sample: room "close" is NOT granted, so one participant cannot close the
- * room for everyone; the backend closes empty rooms via the Room API.
+ * sample: the backend creates the room server-side (findOrCreateRoom)
+ * before issuing, so room methods are empty — no "create", no room
+ * "updateMetadata", no "close" (one participant cannot close the room for
+ * everyone; the backend closes empty rooms via the Room API). Speech
+ * transcription (stt) is explicitly disabled; it is not used.
  */
 export function createSkywayAuthToken({
   appId, secretKey, roomName, memberName,
@@ -45,7 +48,8 @@ export function createSkywayAuthToken({
         {
           id: '*',
           name: roomName,
-          methods: ['create', 'updateMetadata'],
+          methods: [],
+          stt: { enabled: false },
           sfu: { enabled: true, maxSubscribersLimit },
           member: {
             id: '*',

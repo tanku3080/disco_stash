@@ -6,9 +6,12 @@
 #
 # 注意: Altare のエッジが Host ヘッダを書き換える場合があるため、
 # サイトアドレスによる Host 振り分けには依存しない。単一の :$SERVER_PORT
-# サーバーで、Host / X-Forwarded-Host の一致を優先し、どちらも一致しない
-# 場合はパスで振り分ける（Matrix API・well-known は Synapse 側、
-# OIDC 系パスは MAS 側、それ以外は Element Web）。
+# サーバーで元ホストを一つに決める: Host が matrix/auth/apex のいずれかに
+# 一致すれば Host を採用（X-Forwarded-Host と矛盾しても Host 優先で一貫）、
+# 一致しなければ X-Forwarded-Host を採用する。どちらも不明な場合のみ、
+# 本番エッジの挙動が未確認な間の互換としてパスで振り分ける
+# （Matrix API・well-known は Synapse 側、OIDC 系パスは MAS 側、
+# それ以外は Element Web）。
 
 {
 	auto_https off
@@ -54,6 +57,16 @@
 	handle /.well-known/matrix/server {
 		header Content-Type application/json
 		respond `{"m.server":"__MATRIX_DOMAIN__:443"}` 200
+	}
+
+	# 連合は開けない（OpenID userinfo は内部専用リスナー 8009 で受ける）
+	handle /_matrix/federation/* {
+		respond "not found" 404
+	}
+	# MAS 互換API（公式ドキュメント準拠: login/logout/refresh は MAS へ）
+	@mas_compat path_regexp ^/_matrix/client/[^/]+/(login|logout|refresh|logout/all)$
+	handle @mas_compat {
+		reverse_proxy 127.0.0.1:8081
 	}
 
 	# Matrix クライアント API / 同期
@@ -113,22 +126,56 @@
 	}
 }
 
-__APEX_BLOCK__
+# --- apex 委任: server_name を apex にする場合（APEX_DOMAIN 未設定時は未使用） ---
+(apex) {
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://__MATRIX_DOMAIN__"},"org.matrix.msc2965.authentication":{"issuer":"https://__AUTH_DOMAIN__/","account":"https://__AUTH_DOMAIN__/account/"}}` 200
+	}
+	handle /.well-known/matrix/server {
+		header Content-Type application/json
+		respond `{"m.server":"__MATRIX_DOMAIN__:443"}` 200
+	}
+	handle {
+		redir https://__MATRIX_DOMAIN__{uri} permanent
+	}
+}
 
-# 単一サーバーで Host / X-Forwarded-Host / パスの順に振り分ける
+# 単一サーバーで元ホストを一つに決めて振り分ける
 :__SERVER_PORT__ {
-	@auth expression `{http.request.host} == "__AUTH_DOMAIN__" || {http.request.header.X-Forwarded-Host} == "__AUTH_DOMAIN__"`
-	handle @auth {
+	# 1) Host が既知ホストに一致すれば Host を採用する（XFH と矛盾しても Host 優先）
+	@host_auth expression `{http.request.host} == "__AUTH_DOMAIN__"`
+	handle @host_auth {
 		import mas
 	}
-
-	@matrix expression `{http.request.host} == "__MATRIX_DOMAIN__" || {http.request.header.X-Forwarded-Host} == "__MATRIX_DOMAIN__"`
-	handle @matrix {
+	@host_matrix expression `{http.request.host} == "__MATRIX_DOMAIN__"`
+	handle @host_matrix {
 		import matrix
 	}
+	@host_apex expression `"__APEX_DOMAIN__" != "" && {http.request.host} == "__APEX_DOMAIN__"`
+	handle @host_apex {
+		import apex
+	}
 
-	# Host が書き換えられていても API 系はパスで届くようにする
-	@mas_paths path /.well-known/openid-configuration /oauth2/* /account/* /login /register /consent /device /up/* /assets/*
+	# 2) Host が不明な場合のみ X-Forwarded-Host を採用する
+	@xfh_auth expression `{http.request.header.X-Forwarded-Host} == "__AUTH_DOMAIN__"`
+	handle @xfh_auth {
+		import mas
+	}
+	@xfh_matrix expression `{http.request.header.X-Forwarded-Host} == "__MATRIX_DOMAIN__"`
+	handle @xfh_matrix {
+		import matrix
+	}
+	@xfh_apex expression `"__APEX_DOMAIN__" != "" && {http.request.header.X-Forwarded-Host} == "__APEX_DOMAIN__"`
+	handle @xfh_apex {
+		import apex
+	}
+
+	# 3) 元ホスト不明時: パスフォールバック（エッジ挙動確認までの互換措置）
+	#    /assets/* は MAS フロントエンドの静的アセット。Element Web は
+	#    /bundles/* 等を使い /assets/* を使わないため衝突しない。
+	@mas_paths path /.well-known/openid-configuration /oauth2/* /account /account/* /graphql /login /register /consent /device /up/* /assets/*
 	handle @mas_paths {
 		import mas
 	}

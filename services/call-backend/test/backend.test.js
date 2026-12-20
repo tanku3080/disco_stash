@@ -1,7 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { createApp } from '../src/server.js';
+import { createApp, createDisabledApp, startReconciler } from '../src/server.js';
+import { loadConfig, missingRequiredConfig } from '../src/config.js';
 import { createMatrixClient } from '../src/matrix.js';
 import { createSkywayClient } from '../src/skyway.js';
 import { PresenceStore } from '../src/presence-store.js';
@@ -124,7 +125,8 @@ test('POST /token: joined member gets scoped 2h SkyWay token', async () => {
   const room = claims.scope.rooms[0];
   assert.equal(room.name, body.roomName);
   assert.equal(room.sfu.enabled, true);
-  assert.ok(!room.methods.includes('close'), 'close must not be granted');
+  assert.deepEqual(room.methods, [], 'no room methods: backend pre-creates the room');
+  assert.equal(room.stt.enabled, false, 'stt must be explicitly disabled');
   assert.equal(room.member.name, body.memberName);
   assert.deepEqual(room.member.methods, ['publish', 'subscribe', 'updateMetadata']);
   // findOrCreateRoom was called for this room
@@ -253,4 +255,119 @@ test('admin remove-member: removes all sessions of a user, requires secret', asy
 test('healthz and 404', async () => {
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
   assert.equal((await fetch(`${base}/nope`)).status, 404);
+});
+
+test('webhook: missing signing secret -> 503 and presence unchanged', async () => {
+  const p2 = new PresenceStore({});
+  const cfg2 = { ...cfg, skywayWebhookSigningSecret: '' };
+  const deps = {
+    matrix: createMatrixClient(cfg2, { fetchFn: mockFetch }),
+    skyway: createSkywayClient(cfg2, { fetchFn: mockFetch }),
+    presence: p2,
+  };
+  const { server: s2 } = createApp(cfg2, deps);
+  await new Promise((r) => s2.listen(0, '127.0.0.1', r));
+  try {
+    const roomName = skywayRoomName(ROOM);
+    p2.recordIssuedMember(ROOM, roomName, 'm-alice', { mxid: ALICE, displayName: 'Alice' });
+    const res = await fetch(`http://127.0.0.1:${s2.address().port}/webhook/skyway`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'ROOM_MEMBER_JOINED', appId: cfg.skywayAppId,
+        data: { room: { name: roomName }, member: { id: 'm1', name: 'm-alice' } },
+      }),
+    });
+    assert.equal(res.status, 503);
+    assert.equal(p2.presence(ROOM).active, false, 'forged/unsigned webhook must not change presence');
+    // URL verification handshake is also closed without a secret
+    const res2 = await fetch(`http://127.0.0.1:${s2.address().port}/webhook/skyway`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'WEBHOOK_URL_VERIFICATION', data: { challenge: 'x' } }),
+    });
+    assert.equal(res2.status, 503);
+  } finally { s2.close(); }
+});
+
+test('webhook: invalid signature does not change presence', async () => {
+  const roomName = skywayRoomName(ROOM);
+  const before = presence.presence(ROOM).participantCount;
+  const res = await post('/webhook/skyway', {
+    type: 'ROOM_MEMBER_JOINED', appId: cfg.skywayAppId,
+    data: { room: { name: roomName }, member: { id: 'evil', name: 'evil-1' } },
+  }, {
+    'X-SkyWay-Request-Timestamp': String(Math.floor(Date.now() / 1000)),
+    'X-SkyWay-Signature': '00'.repeat(32),
+  });
+  assert.equal(res.status, 401);
+  assert.equal(presence.presence(ROOM).participantCount, before);
+});
+
+test('presence: issuance record wins over spoofed client metadata', () => {
+  const p3 = new PresenceStore({});
+  const roomName = skywayRoomName(ROOM);
+  p3.recordIssuedMember(ROOM, roomName, 'm-alice', { mxid: ALICE, displayName: 'Alice' });
+  p3.memberJoined(ROOM, roomName, {
+    memberName: 'm-alice', memberId: '1',
+    metadata: JSON.stringify({ mxid: BOB, displayName: 'Bob (spoof)' }),
+  });
+  const [participant] = p3.presence(ROOM).participants;
+  assert.equal(participant.mxid, ALICE);
+  assert.equal(participant.displayName, 'Alice');
+  assert.equal(participant.displayMetadata.mxid, BOB, 'metadata kept for display only');
+  assert.deepEqual(p3.memberNamesForMxid(ROOM, BOB), [], 'spoofed mxid is not a removal target');
+  // Unknown member claiming an identity stays unidentified.
+  p3.memberJoined(ROOM, roomName, {
+    memberName: 'm-unknown', memberId: '2',
+    metadata: JSON.stringify({ mxid: ALICE, displayName: 'Alice' }),
+  });
+  const unknown = p3.presence(ROOM).participants.find((x) => x.memberName === 'm-unknown');
+  assert.equal(unknown.mxid, null);
+});
+
+test('disabled app: healthz reports callEnabled:false, others 503', async () => {
+  const { server: s3 } = createDisabledApp(['SKYWAY_APP_ID', 'SKYWAY_SECRET_KEY']);
+  await new Promise((r) => s3.listen(0, '127.0.0.1', r));
+  try {
+    const b = `http://127.0.0.1:${s3.address().port}`;
+    const health = await (await fetch(`${b}/healthz`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.callEnabled, false);
+    assert.deepEqual(health.missing, ['SKYWAY_APP_ID', 'SKYWAY_SECRET_KEY']);
+    assert.equal((await fetch(`${b}/token`, { method: 'POST' })).status, 503);
+  } finally { s3.close(); }
+  assert.deepEqual(missingRequiredConfig(loadConfig({})), [
+    'MATRIX_HOMESERVER_URL', 'MATRIX_BOT_ACCESS_TOKEN',
+    'SKYWAY_APP_ID', 'SKYWAY_SECRET_KEY', 'BACKEND_SHARED_SECRET',
+  ]);
+});
+
+test('openid userinfo uses internal listener URL when configured', async () => {
+  const seen = [];
+  const client = createMatrixClient(
+    { ...cfg, openidUserinfoUrl: 'http://127.0.0.1:8009/_matrix/federation/v1/openid/userinfo' },
+    { fetchFn: async (url) => { seen.push(url); return mockFetch(url); } },
+  );
+  assert.equal(await client.verifyOpenIdToken('alice-openid'), ALICE);
+  assert.match(seen[0], /^http:\/\/127\.0\.0\.1:8009\/_matrix\/federation\/v1\/openid\/userinfo\?/);
+});
+
+test('reconciler removes participants who are no longer joined', async () => {
+  const p4 = new PresenceStore({});
+  const roomName = skywayRoomName(ROOM);
+  p4.recordIssuedMember(ROOM, roomName, 'm-bob', { mxid: BOB, displayName: 'Bob' });
+  p4.memberJoined(ROOM, roomName, { memberName: 'm-bob', memberId: '1', metadata: null });
+  const removed = [];
+  const deps = {
+    matrix: { getMembership: async () => 'ban' },
+    skyway: {
+      findRoom: async () => ({ members: removed.length ? [] : [{ id: '1', name: 'm-bob', metadata: null }] }),
+      removeMember: async (rn, mn) => { removed.push([rn, mn]); return true; },
+    },
+    presence: p4,
+  };
+  const stop = startReconciler({ reconcileIntervalMs: 10 }, deps);
+  await new Promise((r) => setTimeout(r, 60));
+  stop();
+  assert.deepEqual(removed, [[roomName, 'm-bob']]);
+  assert.equal(p4.presence(ROOM).active, false);
 });

@@ -28,7 +28,7 @@ npm test               # node --test（Synapse / SkyWay はモック）
 | `SKYWAY_APP_ID` | ✔ | | SkyWay アプリケーションID |
 | `SKYWAY_SECRET_KEY` | ✔ | | SkyWay シークレットキー（Auth Token / Admin Auth Token 署名用） |
 | `SKYWAY_ROOM_API_URL` | | `https://room.skyway.ntt.com/v1/json-rpc` | Room API エンドポイント |
-| `SKYWAY_WEBHOOK_SIGNING_SECRET` | 推奨 | | SkyWay Console で Webhook 登録時に発行される署名用共通鍵。未設定だと署名検証なし（警告ログ） |
+| `SKYWAY_WEBHOOK_SIGNING_SECRET` | 推奨 | | SkyWay Console で Webhook 登録時に発行される署名用共通鍵。必須。未設定だと Webhook は 503 で受信停止 |
 | `SKYWAY_NOISE_CANCELLING` | | `false` | トークンスコープでノイズキャンセリングを有効化（無料枠 10,000分/月に注意） |
 | `CLOSE_EMPTY_ROOM` | | `true` | Webhook で0人を検知したら Room API `closeRoom` で閉じる |
 | `BACKEND_SHARED_SECRET` | ✔ | | presence-bot → backend の共有シークレット（`X-Backend-Secret` ヘッダー） |
@@ -110,7 +110,7 @@ BAN/退出時の強制退出。`X-Backend-Secret` 必須。
 - SkyWay シークレットキー・bot トークンは環境変数のみ。ログにトークン類は出さない
   （構造化JSONログ、roomId / 件数のみ）。
 - トークンスコープは最小権限: 対象Room名・対象Member名のみ、SFU有効、
-  member `publish/subscribe/updateMetadata`、room `create/updateMetadata`。
+  member `publish/subscribe/updateMetadata` のみ。room メソッドは空（ルームはサーバー側で事前確保、stt は明示的に無効）。
   公式サンプルと違い room `close` は付与しない（1人が全員の通話を閉じられないように。
   空Roomのクローズは backend が Room API で行う）。TURN有効、Analytics無効。
 - Room名は room ID の SHA-256 由来で推測困難。ただし認可の本体はトークン発行時の

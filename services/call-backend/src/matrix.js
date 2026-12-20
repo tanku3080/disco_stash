@@ -36,8 +36,9 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
      * Returns MXID or null when the token is invalid/expired.
      */
     async verifyOpenIdToken(openidToken) {
-      const url = `${cfg.homeserverUrl}/_matrix/federation/v1/openid/userinfo`
-        + `?access_token=${encodeURIComponent(openidToken)}`;
+      const endpoint = cfg.openidUserinfoUrl
+        || `${cfg.homeserverUrl}/_matrix/federation/v1/openid/userinfo`;
+      const url = `${endpoint}?access_token=${encodeURIComponent(openidToken)}`;
       const { status, body } = await request(url);
       if (status === 401 || status === 403) return null;
       if (status !== 200) {

@@ -107,27 +107,6 @@ def email_block():
   password: "{env("SMTP_PASSWORD")}\""""
 
 
-def apex_block(server_name, matrix_domain, auth_domain, server_port):
-    apex = env("APEX_DOMAIN")
-    if not apex or apex == matrix_domain:
-        return "# apex ドメイン未設定（server_name = matrix ドメイン想定）"
-    return f"""# --- apex 委任: {apex}（server_name を apex にする場合） ---
-# このホスト名も Altare アプリへドメイン接続しておくこと。
-http://{apex}:{server_port} {{
-\thandle /.well-known/matrix/client {{
-\t\theader Content-Type application/json
-\t\theader Access-Control-Allow-Origin *
-\t\trespond `{{"m.homeserver":{{"base_url":"https://{matrix_domain}"}},"org.matrix.msc2965.authentication":{{"issuer":"https://{auth_domain}/","account":"https://{auth_domain}/account/"}}}}` 200
-\t}}
-\thandle /.well-known/matrix/server {{
-\t\theader Content-Type application/json
-\t\trespond `{{"m.server":"{matrix_domain}:443"}}` 200
-\t}}
-\thandle {{
-\t\tredir https://{matrix_domain}{{uri}} permanent
-\t}}
-}}"""
-
 
 def main():
     server_name = require("SERVER_NAME")
@@ -143,6 +122,7 @@ def main():
         "AUTH_DOMAIN": auth_domain,
         "SERVER_PORT": server_port,
         "CALL_PORT": call_port,
+        "APEX_DOMAIN": env("APEX_DOMAIN"),
     }
 
     # --- Synapse ---
@@ -198,7 +178,6 @@ def main():
         {
             **common,
             "CADDY_MAX_BODY": env("CADDY_MAX_BODY", "55MB"),
-            "APEX_BLOCK": apex_block(server_name, matrix_domain, auth_domain, server_port),
         },
     )
     write(os.path.join(RUN_DIR, "Caddyfile"), caddyfile, mode=0o644)

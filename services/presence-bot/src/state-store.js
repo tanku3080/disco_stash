@@ -2,15 +2,19 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Persisted bot state: { syncToken, messages: { [roomId]: {eventId, body} } }
+ * Persisted bot state:
+ * { syncToken, messages: { [roomId]: {eventId, body} },
+ *   pendingRemovals: [{roomId, mxid, membership, firstSeenAt, attempts}] }
  * Surviving restarts avoids duplicate 通話中 messages and replaying old
- * ban events.
+ * ban events. pendingRemovals keeps failed force-remove requests so a
+ * transient backend failure does not silently drop a ban/leave removal
+ * while the sync token advances past the event.
  */
 export class StateStore {
   constructor({ filePath = null, logger = null } = {}) {
     this.filePath = filePath;
     this.logger = logger;
-    this.state = { syncToken: null, messages: {} };
+    this.state = { syncToken: null, messages: {}, pendingRemovals: [] };
     this.saveQueue = Promise.resolve();
   }
 
@@ -19,7 +23,7 @@ export class StateStore {
     try {
       const parsed = JSON.parse(await readFile(this.filePath, 'utf8'));
       if (parsed && typeof parsed === 'object') {
-        this.state = { syncToken: parsed.syncToken ?? null, messages: parsed.messages || {} };
+        this.state = { syncToken: parsed.syncToken ?? null, messages: parsed.messages || {}, pendingRemovals: Array.isArray(parsed.pendingRemovals) ? parsed.pendingRemovals : [] };
       }
     } catch (err) {
       if (err.code !== 'ENOENT') {
@@ -47,6 +51,34 @@ export class StateStore {
 
   getMessage(roomId) {
     return this.state.messages[roomId] || null;
+  }
+
+  /** Queue a force-remove request (deduped per room+user). */
+  queueRemoval({ roomId, mxid, membership }) {
+    const existing = this.state.pendingRemovals.find(
+      (r) => r.roomId === roomId && r.mxid === mxid);
+    if (existing) {
+      existing.membership = membership;
+    } else {
+      this.state.pendingRemovals.push({
+        roomId, mxid, membership,
+        firstSeenAt: new Date().toISOString(), attempts: 0,
+      });
+    }
+    void this.save();
+  }
+
+  dropRemoval(roomId, mxid) {
+    this.state.pendingRemovals = this.state.pendingRemovals.filter(
+      (r) => !(r.roomId === roomId && r.mxid === mxid));
+    void this.save();
+  }
+
+  noteRemovalAttempt(roomId, mxid) {
+    const r = this.state.pendingRemovals.find(
+      (x) => x.roomId === roomId && x.mxid === mxid);
+    if (r) { r.attempts += 1; r.lastAttemptAt = new Date().toISOString(); }
+    void this.save();
   }
 
   setMessage(roomId, message) {
