@@ -152,6 +152,7 @@ export class StandaloneAuth {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         client_name: 'Disco Stash 通話',
+        client_uri: new URL(this.redirectUri).origin + '/',
         redirect_uris: [this.redirectUri],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
