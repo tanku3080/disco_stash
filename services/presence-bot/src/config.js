@@ -1,3 +1,23 @@
+import { readFileSync } from 'node:fs';
+
+// アクセストークン環境変数が空の場合、botブートストラップが書いた
+// トークンファイル（BOT_TOKEN_FILE、既定 /data/call/bot-token）を読む。
+export function tokenFromFile(env, readFile = readFileSync) {
+  const path = env.BOT_TOKEN_FILE || '/data/call/bot-token';
+  try {
+    return readFile(path, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function botUserIdFromEnv(env) {
+  if (env.BOT_USERNAME && env.SERVER_NAME) {
+    return `@${env.BOT_USERNAME}:${env.SERVER_NAME}`;
+  }
+  return '';
+}
+
 function intEnv(env, name, fallback) {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -11,8 +31,8 @@ export function loadConfig(env = process.env) {
   return {
     homeserverUrl: trimSlash(env.MATRIX_HOMESERVER_URL || ''),
     // Either a ready access token, or user ID + password for login.
-    accessToken: env.MATRIX_ACCESS_TOKEN || '',
-    userId: env.MATRIX_USER_ID || '',
+    accessToken: env.MATRIX_ACCESS_TOKEN || tokenFromFile(env),
+    userId: env.MATRIX_USER_ID || botUserIdFromEnv(env),
     password: env.MATRIX_PASSWORD || '',
     deviceId: env.MATRIX_DEVICE_ID || 'DISCO_PRESENCE_BOT',
 
