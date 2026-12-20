@@ -148,3 +148,67 @@ test('ban watcher calls backend removeMember for ban events', async () => {
   });
   assert.deepEqual(calls, [{ roomId: ROOM, mxid: '@bob:example.com' }]);
 });
+
+test('ban watcher: failed removal stays queued and retries', async () => {
+  const state = new StateStore({});
+  let fail = true;
+  const calls = [];
+  const watcher = createBanWatcher({
+    matrix: { userId: '@bot:example.com', getMembership: async () => 'ban' },
+    backend: {
+      removeMember: async (roomId, mxid) => {
+        calls.push({ roomId, mxid });
+        if (fail) throw new Error('backend down');
+        return { results: [{ memberName: 'bbb-pc', removed: true }] };
+      },
+    },
+    state,
+  });
+  await watcher.handleSyncResponse({
+    rooms: { join: { [ROOM]: { timeline: { events: [
+      { type: 'm.room.member', state_key: '@bob:example.com', content: { membership: 'ban' } },
+    ] } } } },
+  });
+  assert.equal(state.state.pendingRemovals.length, 1, 'failure must stay queued');
+  assert.equal(state.state.pendingRemovals[0].attempts, 1);
+  fail = false;
+  await watcher.processPendingRemovals();
+  assert.equal(state.state.pendingRemovals.length, 0, 'retry success clears the queue');
+  assert.equal(calls.length, 2);
+});
+
+test('ban watcher: re-invited user is not removed by stale request', async () => {
+  const state = new StateStore({});
+  state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'ban' });
+  const calls = [];
+  const watcher = createBanWatcher({
+    matrix: { userId: '@bot:example.com', getMembership: async () => 'join' },
+    backend: { removeMember: async (...a) => { calls.push(a); return { results: [] }; } },
+    state,
+  });
+  await watcher.processPendingRemovals();
+  assert.equal(calls.length, 0, 'stale removal must not apply after rejoin');
+  assert.equal(state.state.pendingRemovals.length, 0);
+});
+
+test('ban watcher: membership check failure keeps request queued', async () => {
+  const state = new StateStore({});
+  state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'leave' });
+  const watcher = createBanWatcher({
+    matrix: {
+      userId: '@bot:example.com',
+      getMembership: async () => { throw new Error('synapse down'); },
+    },
+    backend: { removeMember: async () => ({ results: [] }) },
+    state,
+  });
+  await watcher.processPendingRemovals();
+  assert.equal(state.state.pendingRemovals.length, 1);
+});
+
+test('state store persists pendingRemovals shape', async () => {
+  const state = new StateStore({});
+  state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'ban' });
+  state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'ban' });
+  assert.equal(state.state.pendingRemovals.length, 1, 'deduped per room+user');
+});
