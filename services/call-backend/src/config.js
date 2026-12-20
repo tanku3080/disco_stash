@@ -1,4 +1,24 @@
 // Configuration from environment variables only. Secrets never have defaults.
+import { readFileSync } from 'node:fs';
+
+// アクセストークン環境変数が空の場合、botブートストラップが書いた
+// トークンファイル（BOT_TOKEN_FILE、既定 /data/call/bot-token）を読む。
+export function tokenFromFile(env, readFile = readFileSync) {
+  const path = env.BOT_TOKEN_FILE || '/data/call/bot-token';
+  try {
+    return readFile(path, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function botUserIdFromEnv(env) {
+  if (env.BOT_USERNAME && env.SERVER_NAME) {
+    return `@${env.BOT_USERNAME}:${env.SERVER_NAME}`;
+  }
+  return '';
+}
+
 function intEnv(env, name, fallback) {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -26,7 +46,8 @@ export function loadConfig(env = process.env) {
     openidUserinfoUrl: trimSlash(env.MATRIX_OPENID_USERINFO_URL || ''),
     // Bot (or appservice) access token used for membership + profile lookups.
     // The bot must be joined to every room where calls are allowed.
-    matrixBotAccessToken: env.MATRIX_BOT_ACCESS_TOKEN || '',
+    matrixBotAccessToken: env.MATRIX_BOT_ACCESS_TOKEN || env.CALL_BOT_ACCESS_TOKEN || tokenFromFile(env),
+    matrixBotUserId: env.MATRIX_BOT_USER_ID || env.CALL_BOT_USER_ID || botUserIdFromEnv(env),
     // Standalone mode: MAS OIDC userinfo endpoint, e.g.
     // https://mas.example.com/oauth2/userinfo . Empty = MAS path disabled.
     masUserinfoUrl: trimSlash(env.MAS_USERINFO_URL || ''),
