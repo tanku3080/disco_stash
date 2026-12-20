@@ -23,6 +23,16 @@ listeners:
       - names: [client]
         compress: false
       # federation リソースは開けない（外部との連合を遮断）
+  # 内部専用: call-backend の OpenID userinfo 検証用。連合全体は開けず
+  # openid リソースのみを localhost 限定で受ける（Caddy 公開経路では遮断）。
+  - port: 8009
+    tls: false
+    type: http
+    x_forwarded: false
+    bind_addresses: ["127.0.0.1"]
+    resources:
+      - names: [openid]
+        compress: false
 
 database:
   name: psycopg2
