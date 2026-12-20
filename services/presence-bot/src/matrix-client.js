@@ -100,6 +100,17 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
       });
     },
 
+    async getPowerLevels(roomId) {
+      try {
+        return await request('GET',
+          `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}`
+          + '/state/m.room.power_levels');
+      } catch (err) {
+        if (err.status === 404) return null;
+        throw err;
+      }
+    },
+
     async createDm(mxid) {
       const res = await request('POST', '/_matrix/client/v3/createRoom', {
         body: { invite: [mxid], is_direct: true, preset: 'trusted_private_chat' },

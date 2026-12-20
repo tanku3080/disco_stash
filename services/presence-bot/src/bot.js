@@ -4,6 +4,7 @@ import {
 import { silentLogger } from './logger.js';
 import {
   extractInviteCommands, generateInviteToken, requestInviteToken,
+  powerLevelOf, INVITE_MIN_POWER_LEVEL,
 } from './invite.js';
 
 /**
@@ -160,12 +161,19 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
       await acceptInvites(res);
       if (since) {
         await banWatcher.handleSyncResponse(res);
-        for (const cmd of extractInviteCommands(res, cfg.inviteAdminMxid)) {
+        for (const cmd of extractInviteCommands(res, matrix.userId)) {
           try {
+            const pl = powerLevelOf(await matrix.getPowerLevels(cmd.roomId), cmd.sender);
+            if (pl < INVITE_MIN_POWER_LEVEL) {
+              logger.info('invite command denied (power level)', {
+                roomId: cmd.roomId, sender: cmd.sender, pl,
+              });
+              continue;
+            }
             const token = await requestInviteToken({
               dir: cfg.inviteDir, token: generateInviteToken(),
             });
-            const dm = await matrix.createDm(cfg.inviteAdminMxid);
+            const dm = await matrix.createDm(cmd.sender);
             await matrix.sendMessage(dm, {
               msgtype: 'm.text',
               body: `招待トークン（1回限り・7日有効）: ${token}`,
