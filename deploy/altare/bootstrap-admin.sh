@@ -34,8 +34,7 @@ if [ -n "${ADMIN_USERNAME:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ] && [ ! -f "$MARK
   while [ "$attempt" -lt 12 ]; do
     if mas-cli --config "$DATA_DIR/mas/config.yaml" manage register-user \
          --yes --admin --ignore-password-complexity \
-         --username "$ADMIN_USERNAME" \
-         --password "$ADMIN_PASSWORD"; then
+         --password "$ADMIN_PASSWORD" "$ADMIN_USERNAME"; then
       created=1
       break
     fi
