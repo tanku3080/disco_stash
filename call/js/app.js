@@ -19,10 +19,10 @@ import {
   reduceParticipants,
   sortParticipants,
   tokenRefreshDelayMs,
-} from './logic.js';
-import { WidgetApiClient } from './widget.js';
-import { StandaloneAuth } from './auth.js';
-import { CallSession, isScreenShareSupported, loadSkyWaySdk } from './skyway.js';
+} from './logic.js?v=2';
+import { WidgetApiClient } from './widget.js?v=2';
+import { StandaloneAuth } from './auth.js?v=2';
+import { CallSession, isScreenShareSupported, loadSkyWaySdk } from './skyway.js?v=2';
 
 const els = {
   root: document.getElementById('app'),
