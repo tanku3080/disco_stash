@@ -161,17 +161,20 @@ export function createApp(cfg, deps) {
 
   async function handleWebhook(req, res) {
     const rawBody = await readBody(req);
-    if (cfg.skywayWebhookSigningSecret) {
-      const ok = verifyWebhookSignature({
-        signingSecret: cfg.skywayWebhookSigningSecret,
-        rawBody,
-        timestamp: req.headers['x-skyway-request-timestamp'],
-        signature: req.headers['x-skyway-signature'],
-      });
-      if (!ok) throw new HttpError(401, 'BAD_SIGNATURE', 'webhook signature verification failed');
-    } else {
-      logger.warn('webhook received without signature verification (set SKYWAY_WEBHOOK_SIGNING_SECRET)');
+    // Signature verification is mandatory, including the URL verification
+    // handshake: without a signing secret the webhook stays closed (503)
+    // so forged notifications cannot alter presence state.
+    if (!cfg.skywayWebhookSigningSecret) {
+      throw new HttpError(503, 'NOT_CONFIGURED',
+        'SKYWAY_WEBHOOK_SIGNING_SECRET is not set; webhook disabled');
     }
+    const ok = verifyWebhookSignature({
+      signingSecret: cfg.skywayWebhookSigningSecret,
+      rawBody,
+      timestamp: req.headers['x-skyway-request-timestamp'],
+      signature: req.headers['x-skyway-signature'],
+    });
+    if (!ok) throw new HttpError(401, 'BAD_SIGNATURE', 'webhook signature verification failed');
     let event;
     try { event = JSON.parse(rawBody); } catch {
       throw new HttpError(400, 'BAD_JSON', 'webhook body must be JSON');
@@ -315,7 +318,11 @@ export function createApp(cfg, deps) {
 /** Periodic findRoom reconciliation (webhooks can be lost/duplicated). */
 export function startReconciler(cfg, deps, logger = silentLogger) {
   if (!cfg.reconcileIntervalMs) return () => {};
+  let running = false;
   const timer = setInterval(async () => {
+    if (running) return; // do not overlap reconciliations
+    running = true;
+    try {
     for (const roomId of deps.presence.knownRoomIds()) {
       try {
         const roomName = skywayRoomName(roomId);
@@ -324,12 +331,50 @@ export function startReconciler(cfg, deps, logger = silentLogger) {
           if (deps.presence.presence(roomId).active) deps.presence.roomClosed(roomId, roomName);
         } else {
           deps.presence.reconcile(roomId, roomName, room.members || []);
+          // Re-verify Matrix membership for everyone still in the call:
+          // a ban/leave whose webhook/bot path was lost must not leave a
+          // non-member in the call. Identity comes from issuance records.
+          for (const p of deps.presence.presence(roomId).participants) {
+            if (!p.mxid) continue;
+            try {
+              const membership = await deps.matrix.getMembership(roomId, p.mxid);
+              if (membership !== 'join') {
+                logger.info('reconciler removing non-member from call',
+                  { roomId, mxid: p.mxid, membership: membership ?? 'none' });
+                const removed = await deps.skyway.removeMember(roomName, p.memberName);
+                if (removed) deps.presence.memberLeft(roomId, roomName, p.memberName);
+              }
+            } catch (err) {
+              logger.warn('reconciler membership check failed',
+                { roomId, mxid: p.mxid, error: err.message });
+            }
+          }
         }
       } catch (err) {
         logger.warn('presence reconcile failed', { roomId, error: err.message });
       }
     }
+    } finally { running = false; }
   }, cfg.reconcileIntervalMs);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/**
+ * Standby app used when required config (SkyWay keys, bot token, ...) is
+ * not set yet: the process stays up (no supervisord restart loop) and
+ * clearly reports the call feature as disabled instead of crash-looping.
+ * /healthz answers 200 with callEnabled:false; everything else is 503.
+ */
+export function createDisabledApp(missing, logger = silentLogger) {
+  logger.error('call feature disabled: missing required env vars', { missing });
+  const server = createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://localhost');
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      return sendJson(res, 200, { ok: true, callEnabled: false, missing });
+    }
+    return sendError(res, 503, 'CALL_DISABLED',
+      `call feature is not configured (missing: ${missing.join(', ')})`);
+  });
+  return { server };
 }

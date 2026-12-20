@@ -46,24 +46,57 @@ export function createPresenceSync({ cfg, matrix, backend, state, logger = silen
   return { reconcileOnce };
 }
 
-/** Ban/leave watching: force-remove from the SkyWay room via the backend. */
-export function createBanWatcher({ matrix, backend, logger = silentLogger }) {
-  async function handleSyncResponse(syncResponse) {
-    const removals = extractRemovals(syncResponse, matrix.userId);
-    for (const { roomId, mxid, membership } of removals) {
+/**
+ * Ban/leave watching: force-remove from the SkyWay room via the backend.
+ * Removal requests are persisted before attempting, so a transient backend
+ * failure is retried (on the next poll and after restart) instead of being
+ * lost when the sync token advances. Before applying a queued removal the
+ * current Matrix membership is re-checked: if the user has been re-invited
+ * and rejoined, the stale request is dropped without removing them.
+ */
+export function createBanWatcher({ matrix, backend, state, logger = silentLogger }) {
+  async function processPendingRemovals() {
+    for (const pending of [...(state?.state.pendingRemovals || [])]) {
+      const { roomId, mxid, membership } = pending;
       try {
+        if (typeof matrix.getMembership === 'function') {
+          const current = await matrix.getMembership(roomId, mxid);
+          if (current === 'join') {
+            logger.info('dropping stale removal: user rejoined', { roomId, mxid });
+            state.dropRemoval(roomId, mxid);
+            continue;
+          }
+        }
         const result = await backend.removeMember(roomId, mxid);
         const removed = (result.results || []).filter((r) => r.removed).length;
         if (removed > 0) {
           logger.info('force-removed from call', { roomId, mxid, membership, removed });
         }
+        state?.dropRemoval(roomId, mxid);
       } catch (err) {
-        logger.error('force-remove failed', { roomId, mxid, error: err.message });
+        // Keep the request queued for retry; do not lose the ban/leave.
+        state?.noteRemovalAttempt(roomId, mxid);
+        logger.error('force-remove failed; will retry', { roomId, mxid, error: err.message });
       }
     }
+  }
+
+  async function handleSyncResponse(syncResponse) {
+    const removals = extractRemovals(syncResponse, matrix.userId);
+    for (const removal of removals) state?.queueRemoval(removal);
+    if (!state) {
+      // No persistence (tests): attempt immediately without queueing.
+      for (const { roomId, mxid } of removals) {
+        try { await backend.removeMember(roomId, mxid); } catch (err) {
+          logger.error('force-remove failed', { roomId, mxid, error: err.message });
+        }
+      }
+      return removals;
+    }
+    await processPendingRemovals();
     return removals;
   }
-  return { handleSyncResponse };
+  return { handleSyncResponse, processPendingRemovals };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -72,11 +105,18 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
   await matrix.login();
   logger.info('bot started', { userId: matrix.userId });
   const presenceSync = createPresenceSync({ cfg, matrix, backend, state, logger });
-  const banWatcher = createBanWatcher({ matrix, backend, logger });
+  const banWatcher = createBanWatcher({ matrix, backend, state, logger });
+
+  // Reconcile removals queued before a restart / sync gap.
+  await banWatcher.processPendingRemovals().catch((err) =>
+    logger.warn('pending removal reconcile failed', { error: err.message }));
 
   // Presence polling loop.
   const pollLoop = (async () => {
     while (!signal?.aborted) {
+      try { await banWatcher.processPendingRemovals(); } catch (err) {
+        logger.warn('pending removal retry failed', { error: err.message });
+      }
       try { await presenceSync.reconcileOnce(); } catch (err) {
         logger.warn('presence reconcile failed', { error: err.message });
       }
