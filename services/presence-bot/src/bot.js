@@ -4,7 +4,7 @@ import {
 import { silentLogger } from './logger.js';
 import {
   extractInviteCommands, generateInviteToken, requestInviteToken,
-  powerLevelOf, INVITE_MIN_POWER_LEVEL,
+  powerLevelOf, INVITE_MIN_POWER_LEVEL, inviteGuideMessage,
 } from './invite.js';
 
 /**
@@ -174,9 +174,10 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
               dir: cfg.inviteDir, token: generateInviteToken(),
             });
             const dm = await matrix.createDm(cmd.sender);
+            const serverName = cmd.sender.split(':').slice(1).join(':');
             await matrix.sendMessage(dm, {
               msgtype: 'm.text',
-              body: `招待トークン（1回限り・7日有効）: ${token}`,
+              body: inviteGuideMessage(token, serverName),
             });
             logger.info('invite token issued', { roomId: cmd.roomId });
           } catch (err) {
