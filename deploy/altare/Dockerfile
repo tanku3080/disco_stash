@@ -92,12 +92,12 @@ COPY services/presence-bot/ /srv/presence-bot/
 COPY deploy/altare/entrypoint.sh deploy/altare/render-config.py \
      deploy/altare/backup.sh deploy/altare/healthcheck.sh \
      deploy/altare/wait-for.sh deploy/altare/register-call-widget.sh \
-     deploy/altare/bootstrap-admin.sh \
+     deploy/altare/bootstrap-admin.sh deploy/altare/invite-issuer.sh \
      /usr/local/bin/
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/render-config.py \
              /usr/local/bin/backup.sh /usr/local/bin/healthcheck.sh \
              /usr/local/bin/wait-for.sh /usr/local/bin/register-call-widget.sh \
-             /usr/local/bin/bootstrap-admin.sh \
+             /usr/local/bin/bootstrap-admin.sh /usr/local/bin/invite-issuer.sh \
  && mkdir -p /data /run/disco \
  && chown -R call:call /srv/call-page /srv/call-backend /srv/presence-bot
 
