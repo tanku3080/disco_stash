@@ -139,6 +139,14 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
     }
   }
 
+  // Invites delivered to an earlier sync never reappear in incremental
+  // syncs, so check once with a full sync at startup.
+  try {
+    await acceptInvites(await matrix.sync(null, 0));
+  } catch (err) {
+    logger.warn('startup invite check failed', { error: err.message });
+  }
+
   // Matrix /sync loop for ban/leave events. The first sync (no stored
   // token) only establishes the baseline; its timeline is not replayed.
   let since = state.state.syncToken;
