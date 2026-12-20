@@ -124,6 +124,21 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
     }
   })();
 
+  // Auto-join rooms the bot is invited to (invite-only homeserver, so an
+  // invite can only come from a member). Checked on every sync response,
+  // including the first, so invites received while offline are accepted.
+  async function acceptInvites(res) {
+    const invited = Object.keys(res?.rooms?.invite || {});
+    for (const roomId of invited) {
+      try {
+        await matrix.joinRoom(roomId);
+        logger.info('joined invited room', { roomId });
+      } catch (err) {
+        logger.warn('failed to join invited room', { roomId, error: err.message });
+      }
+    }
+  }
+
   // Matrix /sync loop for ban/leave events. The first sync (no stored
   // token) only establishes the baseline; its timeline is not replayed.
   let since = state.state.syncToken;
@@ -131,6 +146,7 @@ export async function runBot({ cfg, matrix, backend, state, logger = silentLogge
   while (!signal?.aborted) {
     try {
       const res = await matrix.sync(since, since ? cfg.syncTimeoutMs : 0);
+      await acceptInvites(res);
       if (since) await banWatcher.handleSyncResponse(res);
       since = res.next_batch;
       state.setSyncToken(since);

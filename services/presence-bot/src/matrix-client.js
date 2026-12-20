@@ -64,6 +64,11 @@ export function createMatrixClient(cfg, { fetchFn = fetch, logger } = {}) {
       }
     },
 
+    async joinRoom(roomId) {
+      return request('POST',
+        `/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, { body: {} });
+    },
+
     async joinedRooms() {
       const res = await request('GET', '/_matrix/client/v3/joined_rooms');
       return res.joined_rooms || [];
