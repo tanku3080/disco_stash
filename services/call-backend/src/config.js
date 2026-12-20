@@ -20,6 +20,10 @@ export function loadConfig(env = process.env) {
 
     // Matrix / Synapse
     homeserverUrl: trimSlash(env.MATRIX_HOMESERVER_URL || ''),
+    // OpenID userinfo endpoint. In the Altare single-image deployment this
+    // points at Synapse's internal-only openid listener (127.0.0.1:8009);
+    // federation itself stays closed. Empty = derive from homeserverUrl.
+    openidUserinfoUrl: trimSlash(env.MATRIX_OPENID_USERINFO_URL || ''),
     // Bot (or appservice) access token used for membership + profile lookups.
     // The bot must be joined to every room where calls are allowed.
     matrixBotAccessToken: env.MATRIX_BOT_ACCESS_TOKEN || '',
@@ -51,13 +55,19 @@ export function loadConfig(env = process.env) {
   return cfg;
 }
 
-export function assertProductionConfig(cfg) {
+/** Env vars required for the call feature to be enabled. */
+export function missingRequiredConfig(cfg) {
   const missing = [];
   if (!cfg.homeserverUrl) missing.push('MATRIX_HOMESERVER_URL');
   if (!cfg.matrixBotAccessToken) missing.push('MATRIX_BOT_ACCESS_TOKEN');
   if (!cfg.skywayAppId) missing.push('SKYWAY_APP_ID');
   if (!cfg.skywaySecretKey) missing.push('SKYWAY_SECRET_KEY');
   if (!cfg.backendSharedSecret) missing.push('BACKEND_SHARED_SECRET');
+  return missing;
+}
+
+export function assertProductionConfig(cfg) {
+  const missing = missingRequiredConfig(cfg);
   if (missing.length) {
     throw new Error(`missing required env vars: ${missing.join(', ')}`);
   }
