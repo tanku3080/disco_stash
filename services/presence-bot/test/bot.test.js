@@ -212,3 +212,15 @@ test('state store persists pendingRemovals shape', async () => {
   state.queueRemoval({ roomId: ROOM, mxid: '@bob:example.com', membership: 'ban' });
   assert.equal(state.state.pendingRemovals.length, 1, 'deduped per room+user');
 });
+
+import { extractInviteCommands } from '../src/invite.js';
+test('invite command only from admin', () => {
+  const sync = { rooms: { join: { '!r:s': { timeline: { events: [
+    { type: 'm.room.message', sender: '@admin:s', event_id: '$1', content: { body: '!invite' } },
+    { type: 'm.room.message', sender: '@other:s', event_id: '$2', content: { body: '!invite' } },
+    { type: 'm.room.message', sender: '@admin:s', event_id: '$3', content: { body: 'hello' } },
+  ] } } } } };
+  assert.deepEqual(extractInviteCommands(sync, '@admin:s'),
+    [{ roomId: '!r:s', eventId: '$1' }]);
+  assert.deepEqual(extractInviteCommands(sync, ''), []);
+});
