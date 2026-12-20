@@ -29,10 +29,21 @@ sleep 5
 
 if [ -n "${ADMIN_USERNAME:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ] && [ ! -f "$MARKER" ]; then
   log "管理者ユーザー ${ADMIN_USERNAME} を作成します"
-  if mas-cli --config "$DATA_DIR/mas/config.yaml" manage register-user \
-       --yes --admin \
-       --username "$ADMIN_USERNAME" \
-       --password "$ADMIN_PASSWORD"; then
+  attempt=0
+  created=""
+  while [ "$attempt" -lt 12 ]; do
+    if mas-cli --config "$DATA_DIR/mas/config.yaml" manage register-user \
+         --yes --admin --ignore-password-complexity \
+         --username "$ADMIN_USERNAME" \
+         --password "$ADMIN_PASSWORD"; then
+      created=1
+      break
+    fi
+    attempt=$((attempt + 1))
+    log "管理者作成に失敗（試行 ${attempt}/12）。10秒後に再試行します"
+    sleep 10
+  done
+  if [ -n "$created" ]; then
     printf '%s\n' "$ADMIN_USERNAME" > "$MARKER"
     log "管理者ユーザー ${ADMIN_USERNAME} を作成しました。ADMIN_PASSWORD 環境変数を外してください"
   else
